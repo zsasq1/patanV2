@@ -488,9 +488,12 @@
     } else {
       var total = 0;
       toc.innerHTML = V.map(function (s) {
-        var first = s.items[0] ? s.items[0].n : "";
-        var last = s.items.length ? s.items[s.items.length - 1].n : "";
-        return '<a href="#' + s.id + '">' + s.title + ' <span class="n">' + first + "–" + last + "</span></a>";
+        // номера подряд — диапазон «1–12»; вразнобой (вопросы собраны по темам) — число вопросов
+        var nums = s.items.map(function (it) { return it.n; });
+        var inRow = nums.every(function (n, i) { return i === 0 || n === nums[i - 1] + 1; });
+        var label = !nums.length ? "" : nums.length === 1 ? "№ " + nums[0] :
+          inRow ? nums[0] + "–" + nums[nums.length - 1] : nums.length + " вопр.";
+        return '<a href="#' + s.id + '">' + s.title + ' <span class="n">' + label + "</span></a>";
       }).join("");
       listEl.innerHTML = V.map(function (s) {
         return '<section data-group id="' + s.id + '"><h2 class="group-title">' + s.title + ' <span class="count">' + s.items.length + "</span></h2>" +
