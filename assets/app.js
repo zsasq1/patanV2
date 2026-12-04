@@ -4,11 +4,13 @@
   var root = document.documentElement;
   var page = document.body.dataset.page;
   var base = document.body.dataset.base || "";
+  // разделы сайта (коллоквиум 1, коллоквиум 2) хранят самопроверку и колоду карточек отдельно; тема — общая
+  var ns = document.body.dataset.ns || "";
 
   /* ---------- хранилище (может быть недоступно) ---------- */
   // patanV1 и patanV2 живут на одном домене — свои ключи, чтобы настройки не смешивались
-  function load(key) { try { return localStorage.getItem("patanV2-" + key); } catch (e) { return null; } }
-  function save(key, val) { try { localStorage.setItem("patanV2-" + key, val); } catch (e) {} }
+  function load(key) { try { return localStorage.getItem("patanV2-" + (key === "theme" ? "" : ns) + key); } catch (e) { return null; } }
+  function save(key, val) { try { localStorage.setItem("patanV2-" + (key === "theme" ? "" : ns) + key, val); } catch (e) {} }
 
   function $(sel, ctx) { return (ctx || document).querySelector(sel); }
   function $all(sel, ctx) { return Array.prototype.slice.call((ctx || document).querySelectorAll(sel)); }
@@ -80,10 +82,11 @@
 
   /* ---------- поиск ---------- */
   var searchInput = $("#search");
-  // запрос из одних цифр — это номер препарата или вопроса, ищем его точно, а не «5» внутри «57»
+  // запрос из одних цифр — это номер препарата или вопроса, ищем его точно, а не «5» внутри «57»;
+  // «120» находит и «120г», «42» — и «42а»
   function matches(text, n, q) {
     if (!q) return true;
-    if (/^\d+$/.test(q)) return String(n) === q;
+    if (/^\d+$/.test(q)) return String(n) === q || norm(String(n)).replace(/[^\d]+$/, "") === q;
     return text.indexOf(q) !== -1;
   }
   function applySearch() {
@@ -194,7 +197,8 @@
     var body = "";
     if (it.opis) body += "<h4>Описание</h4>" + it.opis;
     if (it.marks && it.marks.length) {
-      body += "<h4>Обозначить на рисунке</h4><ol class=\"marks\">" +
+      // ★ — признаки для рисунка взяты не из тетради (препарата в ней нет)
+      body += "<h4>Обозначить на рисунке" + (it.marksStar ? ' <span class="star">★</span>' : "") + "</h4><ol class=\"marks\">" +
         it.marks.map(function (m) { return "<li>" + m + "</li>"; }).join("") + "</ol>";
     }
     body += remember(it.zapomni);
@@ -351,15 +355,20 @@
       });
     });
     deckIds.all = deckIds.micro.concat(deckIds.macro);
+    // колоды без фото прячем; если фото есть только в одной, «Все» повторяет её — тоже прячем
+    if (!deckIds.micro.length || !deckIds.macro.length) deckIds.all = [];
     $all("[data-deck]").forEach(function (b) {
       var c = $(".count", b);
       if (c) c.textContent = deckIds[b.dataset.deck].length;
+      b.hidden = !deckIds[b.dataset.deck].length;
     });
+    var deckSwitch = $(".fc-head .switch");
+    if (deckSwitch) deckSwitch.hidden = $all("[data-deck]").filter(function (b) { return !b.hidden; }).length < 2;
 
     var st = null;
     try { st = JSON.parse(load("cards") || "null"); } catch (e) { st = null; }
     // сохранённая колода годится, только если все её карточки ещё есть на сайте
-    if (!st || !deckIds[st.deck] || !st.queue || !st.queue.every(function (id) { return byId[id]; })) st = null;
+    if (!st || !deckIds[st.deck] || !deckIds[st.deck].length || !st.queue || !st.queue.every(function (id) { return byId[id]; })) st = null;
 
     function shuffle(a) {
       a = a.slice();
@@ -466,7 +475,7 @@
     });
 
     if (st) renderCard();
-    else startDeck("micro");
+    else startDeck(deckIds.micro.length ? "micro" : "macro");
   }
 
   /* ---------- страница вопросов ---------- */

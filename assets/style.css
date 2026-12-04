@@ -136,6 +136,20 @@ div.star p:last-child { margin-bottom: 0; }
 .brand .sub { font: 400 16px/1.2 var(--sans); color: var(--muted-fg); margin-left: 6px; }
 .tools { display: flex; gap: 8px; align-items: center; }
 
+/* переключатель коллоквиумов: «Коллоквиум [1][2]» рядом с кнопкой темы */
+.kol { display: flex; align-items: center; gap: 6px; }
+.kol-label { font-size: 15px; color: var(--muted-fg); }
+.kol-label .short { display: none; }
+.kol-pills { display: flex; gap: 2px; background: var(--muted); border-radius: var(--radius); padding: 3px; }
+.kol a {
+  min-width: 38px; min-height: 38px; padding: 0 8px; border-radius: 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 700; font-variant-numeric: tabular-nums; text-decoration: none; color: var(--muted-fg);
+  transition: background-color var(--ease), color var(--ease);
+}
+.kol a:hover { color: var(--fg); }
+.kol a[aria-current="page"] { background: var(--primary); color: var(--on-primary); }
+
 .switch {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px;
   background: var(--muted); border-radius: var(--radius-lg); padding: 4px;
@@ -209,7 +223,7 @@ main { padding: 28px 0 96px; }
 .prep-photos .main:hover { opacity: .92; }
 .prep-photos.macro .main { aspect-ratio: 3 / 4; }
 .prep-photos .main.contain { aspect-ratio: auto; object-fit: contain; background: var(--card); border: 1px solid var(--border); }
-.thumbs { display: flex; gap: 8px; }
+.thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
 .thumbs img {
   width: 64px; height: 64px; object-fit: cover; border-radius: 6px;
   border: 1px solid var(--border); transition: border-color var(--ease);
@@ -277,6 +291,8 @@ main { padding: 28px 0 96px; }
 /* подписи к фото часто называют процесс — до ответа их не показываем */
 .quiz .prep:not(.open) .photo-note { display: none; }
 .nophoto .short { display: none; }
+/* у макропрепаратов без фото — невысокая плашка вместо пустого прямоугольника 3:4 */
+.prep-photos.macro .nophoto { aspect-ratio: auto; min-height: 120px; }
 .quiz .prep:not(.open) .nophoto .short { display: inline; }
 .quiz .prep:not(.open) .nophoto .full { display: none; }
 
@@ -351,6 +367,8 @@ main { padding: 28px 0 96px; }
 /* ---------- флеш-карточки ---------- */
 .fc-head { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; }
 .fc-head .switch { flex: 1; }
+/* если колода одна, переключатель скрыт — кнопка «заново» остаётся справа */
+.fc-head > .btn.icon { margin-left: auto; }
 .fc-progress { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; color: var(--muted-fg); font-size: 15px; }
 .fc-progress .track { flex: 1; height: 6px; border-radius: 999px; background: var(--muted); overflow: hidden; }
 .fc-progress .track i { display: block; height: 100%; width: 0; background: var(--primary); transition: width var(--ease); }
@@ -393,6 +411,8 @@ main { padding: 28px 0 96px; }
   .top-inner { gap: 8px; padding-top: 10px; padding-bottom: 10px; }
   .brand a.home { font-size: 18px; }
   .brand .sub { display: none; }
+  .kol-label .long { display: none; }
+  .kol-label .short { display: inline; }
   .switch a, .switch button { font-size: 15px; gap: 6px; padding: 0 4px; }
   .fc { padding: 14px; border-radius: var(--radius); }
   .fc-name h2 { font-size: 21px; }
