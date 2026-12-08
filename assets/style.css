@@ -200,6 +200,8 @@ main { padding: 28px 0 96px; }
   color: var(--muted-fg); font-size: 15px; margin: 0 0 8px;
 }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend span.md-note { display: block; } /* текст после ссылки — обычной строкой */
+.md-link { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; white-space: nowrap; }
 .group-title {
   display: flex; align-items: baseline; gap: 10px;
   font: 700 26px/1.25 var(--serif); letter-spacing: -0.01em; color: var(--fg);
@@ -417,6 +419,7 @@ main { padding: 28px 0 96px; }
   .fc { padding: 14px; border-radius: var(--radius); }
   .fc-name h2 { font-size: 21px; }
   .btn .txt { display: none; }
+  .md-btn { display: none; } /* на телефоне — ссылка «Скачать MD» в легенде, чтобы шапка не росла */
   .btn { padding: 10px 12px; }
   main { padding-top: 20px; }
   .group-title { font-size: 22px; margin-top: 32px; }
