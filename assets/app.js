@@ -69,6 +69,7 @@
     if (shuffleBtn) shuffleBtn.hidden = !on;
     $all(".open").forEach(function (el) { el.classList.remove("open"); });
     save("quiz-" + page, on ? "1" : "0");
+    if (page === "preps") syncAllPhotos();
     // кнопка «Перемешать» пропадает вместе с самопроверкой — возвращаем обычный порядок
     if (!on && shuffled) { shuffled = false; renderPreps(); }
   }
@@ -77,7 +78,11 @@
   });
   document.addEventListener("click", function (e) {
     var b = e.target.closest(".reveal");
-    if (b) b.closest(".prep, .qa").classList.add("open");
+    if (b) {
+      var card = b.closest(".prep, .qa");
+      card.classList.add("open");
+      if (card.classList.contains("prep")) syncHolderPhotos(card);
+    }
   });
 
   /* ---------- поиск ---------- */
@@ -151,6 +156,37 @@
   function photoSrc(p) { return base + p.src; }
   // фото из атласов вписываем целиком, свои — кадрируем квадратом
   function contain(p) { return !!p.credit; }
+  // до ответа у макропрепаратов — копия с закрашенными этикетками
+  function fcPhoto(p) {
+    return { src: p.src.replace("img/macro/", "img/macro-fc/"), alt: p.alt, credit: p.credit, note: p.note };
+  }
+  function isQuizClosed(holder) {
+    return document.body.classList.contains("quiz") && !holder.classList.contains("open");
+  }
+  function shouldMask(holder, it) {
+    if (!it || it.kind !== "macro") return false;
+    if (holder.classList.contains("fc")) return !holder.classList.contains("flipped");
+    return isQuizClosed(holder);
+  }
+  function syncHolderPhotos(holder) {
+    var it = byId[holder.dataset.id || holder.id];
+    if (!it) return;
+    var masked = shouldMask(holder, it);
+    var secret = holder.classList.contains("fc") ? !holder.classList.contains("flipped") : isQuizClosed(holder);
+    var photos = holder.photos || it.photos || [];
+    $all(".prep-photos img", holder).forEach(function (img) {
+      var k = +img.dataset.i || 0;
+      var p = photos[k] || (it.photos || [])[k];
+      if (!p) return;
+      var q = masked ? fcPhoto(p) : p;
+      img.src = photoSrc(q);
+      img.alt = secret ? "Фото препарата" : (p.alt || it.name);
+      img.classList.toggle("contain", contain(q));
+    });
+  }
+  function syncAllPhotos() {
+    $all(".prep").forEach(syncHolderPhotos);
+  }
   var textCache = {};
   function itemText(it) {
     if (!textCache[it.id]) {
@@ -165,6 +201,7 @@
   function photoBlock(it, o) {
     o = o || {};
     var secret = o.secret, photos = o.photos || it.photos || [];
+    if (o.masked && it.kind === "macro") photos = photos.map(fcPhoto);
     var ph = '<div class="prep-photos ' + it.kind + '">';
     var alt = function (p) { return secret ? "Фото препарата" : (p.alt || it.name); };
     var lazy = secret ? "" : ' loading="lazy"';
@@ -189,7 +226,8 @@
   }
 
   function prepCard(it) {
-    var ph = photoBlock(it, { notes: true });
+    var hidden = document.body.classList.contains("quiz");
+    var ph = photoBlock(it, { notes: true, secret: hidden, masked: hidden });
 
     var meta = "";
     if (it.stain) meta += "<div>Окраска: " + it.stain + "</div>";
@@ -320,13 +358,17 @@
   function setMain(img, k) {
     var holder = img.closest(".prep, .fc");
     var it = byId[holder.dataset.id || holder.id];
-    var photos = holder.photos || (it && it.photos) || [];
+    if (!it) return;
+    var photos = holder.photos || it.photos || [];
     if (photos.length < 2) return;
     k = (k + photos.length) % photos.length;
-    img.src = photoSrc(photos[k]);
-    if (!holder.classList.contains("fc") || holder.classList.contains("flipped")) img.alt = photos[k].alt || it.name;
+    var masked = shouldMask(holder, it);
+    var p = photos[k];
+    img.src = photoSrc(masked ? fcPhoto(p) : p);
+    var secret = holder.classList.contains("fc") ? !holder.classList.contains("flipped") : isQuizClosed(holder);
+    img.alt = secret ? "Фото препарата" : (p.alt || it.name);
     img.dataset.i = k;
-    img.classList.toggle("contain", contain(photos[k]));
+    img.classList.toggle("contain", contain(p));
     $all(".thumbs img", img.parentNode).forEach(function (t) { t.classList.toggle("cur", +t.dataset.i === k); });
   }
   document.addEventListener("pointerdown", function (e) {
@@ -419,9 +461,7 @@
     function frontPhotos(it) {
       var ph = (it.photos || []).filter(function (p) { return !/-s\.jpg$/.test(p.src); });
       if (!ph.length) ph = it.photos || [];
-      return ph.map(function (p) {
-        return it.kind === "macro" ? { src: p.src.replace("img/macro/", "img/macro-fc/"), alt: p.alt, credit: p.credit } : p;
-      });
+      return ph.map(function (p) { return it.kind === "macro" ? fcPhoto(p) : p; });
     }
     function flip() {
       var card = $(".fc[data-id]", fcEl);
