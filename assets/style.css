@@ -376,14 +376,29 @@ main { padding: 28px 0 96px; }
 .lb .lb-cap { flex: 1; text-align: center; opacity: .9; }
 
 /* ---------- флеш-карточки ---------- */
-.fc-head { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; }
-.fc-head .switch { flex: 1; }
+.fc-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+.fc-head .switch { flex: 1 1 300px; }
 /* если колода одна, переключатель скрыт — кнопка «заново» остаётся справа */
 .fc-head > .btn.icon { margin-left: auto; }
-.fc-progress { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; color: var(--muted-fg); font-size: 15px; }
+.fc-topic { flex: 0 1 340px; min-width: 0; display: flex; }
+.fc-topic select {
+  width: 100%; min-height: 44px; padding: 0 36px 0 12px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center;
+  color: var(--fg); font: inherit; font-weight: 600; text-overflow: ellipsis; cursor: pointer;
+  -webkit-appearance: none; appearance: none;
+}
+.fc-topic select:hover { border-color: var(--primary); }
+.fc-progress { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; color: var(--muted-fg); font-size: 15px; min-height: 32px; }
 .fc-progress .track { flex: 1; height: 6px; border-radius: 999px; background: var(--muted); overflow: hidden; }
 .fc-progress .track i { display: block; height: 100%; width: 0; background: var(--primary); transition: width var(--ease); }
 #fc-count { flex: none; font-variant-numeric: tabular-nums; }
+.fc-undo {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: var(--fg);
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.fc-undo:hover { border-color: var(--primary); }
+.fc-undo[hidden] { display: none; }
 .fc {
   max-width: 640px; margin: 0 auto; background: var(--card); border: 1px solid var(--border);
   border-radius: var(--radius-lg); padding: 20px; display: flex; flex-direction: column; gap: 16px;
@@ -391,17 +406,86 @@ main { padding: 28px 0 96px; }
 /* на телефоне у .prep фото переставляется вниз (order: 3) — в карточке фото всегда первое */
 .fc .prep-photos { order: 0; }
 .fc .prep-photos.macro .main { aspect-ratio: 3 / 4; max-height: 70vh; object-fit: contain; background: var(--card); }
+.fc-info { min-width: 0; }
+.fc-front { display: none; } /* подсказка «что это за препарат?» — только на широком экране, где справа пусто */
+.fc-front h2 { margin: 6px 0 8px; font: 700 26px/1.25 var(--serif); letter-spacing: -0.01em; }
+.fc-front p { margin: 0; color: var(--muted-fg); }
 .fc-name { display: flex; gap: 14px; align-items: flex-start; }
 .fc-name h2 { margin: 4px 0 0; font: 700 24px/1.25 var(--serif); letter-spacing: -0.01em; min-width: 0; }
 .fc-kind { color: var(--muted-fg); font-size: 15px; margin-top: 6px; }
+.fc-front .fc-kind { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .fc-back > .photo-note { margin-top: 8px; }
 .fc-more { display: inline-block; margin-top: 10px; font-size: 15px; }
-.fc-actions { display: flex; gap: 8px; }
+/* описание препарата прямо на обороте — не уходя со страницы карточек */
+.fc-desc { margin-top: 14px; border-top: 1px solid var(--border); }
+.fc-desc summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px;
+  font-weight: 600; cursor: pointer; list-style: none;
+}
+.fc-desc summary::-webkit-details-marker { display: none; }
+.fc-desc summary::after {
+  content: ""; flex: none; width: 8px; height: 8px; margin-right: 4px;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(45deg) translate(-2px, -2px); transition: transform var(--ease);
+}
+.fc-desc[open] summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
+.fc-desc-body { font-size: 16px; line-height: 1.55; padding-bottom: 4px; }
+.fc-desc-body > :first-child { margin-top: 0; }
+.fc-desc-body p { margin: 0 0 8px; }
+.fc-desc-body h4 {
+  font: 600 13px/1.4 var(--sans); letter-spacing: .04em; text-transform: uppercase;
+  color: var(--muted-fg); margin: 16px 0 6px;
+}
+.fc-desc-body h4:first-child { margin-top: 0; }
+.fc-desc-body ol, .fc-desc-body ul { margin: 0; padding-left: 22px; }
+.fc-desc-body .remember, .fc-desc-body .mnemo { margin-top: 14px; }
+/* кнопки ответа прилипают к низу экрана, если карточка не влезла, — не надо листать к ним */
+.fc-actions {
+  display: flex; gap: 8px; position: sticky; bottom: 0; z-index: 5;
+  margin: -14px 0 0; padding: 14px 0 calc(8px + env(safe-area-inset-bottom));
+  background: linear-gradient(to bottom, transparent, var(--card) 14px);
+}
 .fc-actions .btn { flex: 1; min-height: 52px; font-size: 17px; }
+.fc-keys { display: none; margin: -4px 0 0; font-size: 13px; color: var(--muted-fg); }
+.fc-keys span { display: inline-block; white-space: nowrap; margin-right: 10px; }
+kbd {
+  display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px solid var(--border); border-bottom-width: 2px;
+  border-radius: 5px; background: var(--bg); font: 600 12px/1.5 var(--sans); text-align: center;
+}
 .fc-done { text-align: center; }
 .fc-done h2 { margin: 8px 0 0; font: 700 26px/1.25 var(--serif); }
 .fc-done p { margin: 0; color: var(--muted-fg); }
-.fc-done .fc-actions { flex-direction: column; }
+.fc-done .fc-actions { flex-direction: column; position: static; margin: 0; padding: 0; background: none; }
+.fc-missed { text-align: left; }
+.fc-missed h4 {
+  font: 600 13px/1.4 var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--muted-fg); margin: 0 0 8px;
+}
+.fc-missed ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); }
+.fc-missed li + li { border-top: 1px solid var(--border); }
+.fc-missed a { display: block; padding: 10px 12px; color: var(--fg); text-decoration: none; }
+.fc-missed a:hover { background: var(--muted); }
+.fc-missed .n { font-weight: 700; color: var(--primary); margin-right: 4px; white-space: nowrap; }
+
+/* широкий экран: фото слева, ответ и кнопки справа — карточка целиком влезает в экран */
+@media (min-width: 900px) {
+  .fc[data-id] {
+    max-width: 1000px; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    grid-template-rows: minmax(0, 1fr) auto auto; column-gap: 28px; row-gap: 12px; padding: 24px;
+    min-height: min(520px, calc(100vh - 300px));
+  }
+  .fc[data-id] > .prep-photos { grid-column: 1; grid-row: 1 / span 3; align-self: start; }
+  .fc[data-id] > .fc-info, .fc[data-id] > .fc-actions, .fc[data-id] > .fc-keys { grid-column: 2; }
+  /* высоту карточки задаёт фото; длинное описание прокручивается внутри правой колонки, кнопки стоят на месте */
+  .fc[data-id] > .fc-info { contain: size; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; margin-right: -6px; }
+  .fc[data-id] > .fc-actions { grid-row: 2; align-self: end; }
+  .fc[data-id] > .fc-keys { grid-row: 3; }
+  .fc[data-id] .prep-photos .main { max-height: max(340px, calc(100vh - 420px)); object-fit: contain; }
+  .fc[data-id] .prep-photos.micro .main:not(.contain) { background: #000; } /* поля по бокам — в цвет чёрного фона микроскопа */
+  .fc-front:not([hidden]) { display: block; }
+}
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  .fc-keys { display: block; }
+}
 
 /* ---------- экран входа по коду ---------- */
 /* пока <html class="gate-locked">, на странице виден только экран входа */
@@ -513,6 +597,9 @@ html.gate-locked body > :not(#patan-gate) { display: none !important; }
   .kol-label .short { display: inline; }
   .switch a, .switch button { font-size: 15px; gap: 6px; padding: 0 4px; }
   .fc { padding: 14px; border-radius: var(--radius); }
+  .fc-head .switch { flex: 1 1 0; min-width: 0; } /* колоды и «заново» — в одну строку */
+  .fc-topic { order: 3; flex: 1 1 100%; } /* тема — отдельной строкой под колодами */
+  .fc-progress { margin-bottom: 12px; }
   .fc-name h2 { font-size: 21px; }
   .btn .txt { display: none; }
   .md-btn { display: none; } /* на телефоне — ссылка «Скачать MD» в легенде, чтобы шапка не росла */

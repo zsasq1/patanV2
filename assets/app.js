@@ -225,13 +225,8 @@
     }).join("");
   }
 
-  function prepCard(it) {
-    var hidden = document.body.classList.contains("quiz");
-    var ph = photoBlock(it, { notes: true, secret: hidden, masked: hidden });
-
-    var meta = "";
-    if (it.stain) meta += "<div>Окраска: " + it.stain + "</div>";
-
+  // описание, что обозначить, «Запомни», мнемоника — и в списке препаратов, и на обороте флеш-карточки
+  function prepBody(it) {
     var body = "";
     if (it.opis) body += "<h4>Описание</h4>" + it.opis;
     if (it.marks && it.marks.length) {
@@ -242,6 +237,16 @@
     body += remember(it.zapomni);
     body += mnemo(it.mnemo);
     if (it.star) body += '<div class="starblock">' + it.star + "</div>";
+    return body;
+  }
+
+  function prepCard(it) {
+    var hidden = document.body.classList.contains("quiz");
+    var ph = photoBlock(it, { notes: true, secret: hidden, masked: hidden });
+
+    var meta = "";
+    if (it.stain) meta += "<div>Окраска: " + it.stain + "</div>";
+    var body = prepBody(it);
 
     return '<article class="prep" id="' + it.id + '" data-text data-n="' + it.n + '">' + ph +
       '<div class="prep-text">' +
@@ -389,28 +394,39 @@
   /* ---------- флеш-карточки: фото → вспомнить название → «Знаю» / «Не знаю» ---------- */
   if (page === "cards") {
     var fcEl = $("#fc"), fcCount = $("#fc-count"), fcBar = $("#fc-bar");
-    // в колоду идут только препараты с фото
-    var deckIds = { micro: [], macro: [] };
+    var topicSel = $("#fc-topic"), undoBtn = $("#fc-undo");
+    // в колоду идут только препараты с фото; тема карточки — её группа (g.topic, если у микро и макро тема названа по-разному)
+    var pool = { micro: [], macro: [] }, topics = [];
     ["micro", "macro"].forEach(function (k) {
       (DATA[k] || []).forEach(function (g) {
-        g.items.forEach(function (it) { if ((it.photos || []).length) deckIds[k].push(it.id); });
+        var t = g.topic || g.group;
+        g.items.forEach(function (it) {
+          if (!(it.photos || []).length) return;
+          it.topic = t;
+          pool[k].push(it.id);
+          if (topics.indexOf(t) === -1) topics.push(t);
+        });
       });
     });
-    deckIds.all = deckIds.micro.concat(deckIds.macro);
+    pool.all = pool.micro.concat(pool.macro);
     // колоды без фото прячем; если фото есть только в одной, «Все» повторяет её — тоже прячем
-    if (!deckIds.micro.length || !deckIds.macro.length) deckIds.all = [];
+    if (!pool.micro.length || !pool.macro.length) pool.all = [];
+    function idsFor(deck, topic) {
+      return (pool[deck] || []).filter(function (id) { return !topic || byId[id].topic === topic; });
+    }
     $all("[data-deck]").forEach(function (b) {
       var c = $(".count", b);
-      if (c) c.textContent = deckIds[b.dataset.deck].length;
-      b.hidden = !deckIds[b.dataset.deck].length;
+      if (c) c.textContent = pool[b.dataset.deck].length;
+      b.hidden = !pool[b.dataset.deck].length;
     });
     var deckSwitch = $(".fc-head .switch");
     if (deckSwitch) deckSwitch.hidden = $all("[data-deck]").filter(function (b) { return !b.hidden; }).length < 2;
 
     var st = null;
     try { st = JSON.parse(load("cards") || "null"); } catch (e) { st = null; }
-    // сохранённая колода годится, только если все её карточки ещё есть на сайте
-    if (!st || !deckIds[st.deck] || !deckIds[st.deck].length || !st.queue || !st.queue.every(function (id) { return byId[id]; })) st = null;
+    // сохранённая колода годится, только если все её карточки и её тема ещё есть на сайте
+    if (!st || !pool[st.deck] || !pool[st.deck].length || !st.queue || !st.queue.every(function (id) { return byId[id]; }) ||
+        (st.topic && topics.indexOf(st.topic) === -1)) st = null;
 
     function shuffle(a) {
       a = a.slice();
@@ -420,23 +436,49 @@
       }
       return a;
     }
-    function startDeck(deck, ids) {
-      ids = shuffle(ids || deckIds[deck]);
-      st = { deck: deck, queue: ids, wrong: [], total: ids.length };
+    function startDeck(deck, topic, ids) {
+      if (topic && !idsFor(deck, topic).length) topic = "";
+      ids = shuffle(ids || idsFor(deck, topic));
+      st = { deck: deck, topic: topic || "", queue: ids, wrong: [], total: ids.length, hist: [] };
       saveState();
       renderCard();
     }
     function saveState() { save("cards", JSON.stringify(st)); }
+    function smooth() { return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"; }
+    function kindName(it) { return it.kind === "micro" ? "Микропрепарат" : "Макропрепарат"; }
+
+    // темы — с числом карточек в выбранной колоде; пустые не показываем
+    function fillTopics() {
+      if (!topicSel) return;
+      var opts = '<option value="">Все темы (' + pool[st.deck].length + ")</option>";
+      topics.forEach(function (t) {
+        var n = idsFor(st.deck, t).length;
+        if (n) opts += '<option value="' + t.replace(/"/g, "&quot;") + '">' + t + " (" + n + ")</option>";
+      });
+      topicSel.innerHTML = opts;
+      topicSel.value = st.topic || "";
+    }
+    // описание на обороте: на широком экране по умолчанию раскрыто, на телефоне свёрнуто; выбор запоминаем
+    function descOpen() {
+      var v = load("cards-desc");
+      return v ? v === "1" : window.matchMedia("(min-width: 900px)").matches;
+    }
 
     function renderCard() {
       $all("[data-deck]").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.deck === st.deck ? "true" : "false"); });
+      fillTopics();
       var left = st.queue.length, done = st.total - left;
       fcCount.textContent = left ? "Осталось " + left + " из " + st.total : "Готово";
       fcBar.style.width = (st.total ? Math.round(done / st.total * 100) : 0) + "%";
+      if (undoBtn) undoBtn.hidden = !(st.hist && st.hist.length);
       if (!left) {
         var right = st.total - st.wrong.length;
         fcEl.innerHTML = '<div class="fc fc-done"><h2>Колода пройдена</h2>' +
           "<p>С первого раза узнали " + right + " из " + st.total + ".</p>" +
+          (st.wrong.length ? '<div class="fc-missed"><h4>Не узнали с первого раза</h4><ul>' + st.wrong.map(function (id) {
+            var w = byId[id];
+            return '<li><a href="' + base + "#" + id + '"><span class="n">' + (w.kind === "micro" ? "Микро" : "Макро") + " № " + w.n + "</span> " + w.name + "</a></li>";
+          }).join("") + "</ul></div>" : "") +
           '<div class="fc-actions">' +
           (st.wrong.length ? '<button class="btn primary" type="button" data-act="wrong">Повторить ошибки (' + st.wrong.length + ")</button>" : "") +
           '<button class="btn' + (st.wrong.length ? "" : " primary") + '" type="button" data-act="again">Пройти заново</button></div></div>';
@@ -444,17 +486,26 @@
       }
       var it = byId[st.queue[0]];
       var front = frontPhotos(it);
+      var body = prepBody(it);
+      var more = '<a class="fc-more" href="' + base + "#" + it.id + '">' + (body ? "Открыть в списке препаратов" : "Описание препарата") + "</a>";
       fcEl.innerHTML = '<article class="fc" data-id="' + it.id + '">' + photoBlock(it, { secret: true, photos: front }) +
+        '<div class="fc-info">' +
+        '<div class="fc-front"><div class="fc-kind">' + kindName(it) + "</div><h2>Что это за препарат?</h2>" +
+        "<p>Вспомни номер и название, потом проверь себя.</p></div>" +
         '<div class="fc-back" hidden>' +
         '<div class="fc-name"><span class="slide-label">' + it.n + '</span><h2>' + it.name + "</h2></div>" +
-        '<div class="fc-kind">' + (it.kind === "micro" ? "Микропрепарат" : "Макропрепарат") + (it.stain ? " · окраска: " + it.stain : "") + "</div>" +
+        '<div class="fc-kind">' + kindName(it) + " · " + it.topic + (it.stain ? " · окраска: " + it.stain : "") + "</div>" +
         photoNotes(it) +
-        '<a class="fc-more" href="' + base + "#" + it.id + '">Описание препарата</a></div>' +
+        (body ? '<details class="fc-desc"' + (descOpen() ? " open" : "") + "><summary>Описание и «Запомни»</summary>" +
+          '<div class="fc-desc-body">' + body + more + "</div></details>" : more) +
+        "</div></div>" +
         '<div class="fc-actions">' +
         '<button class="btn primary fc-flip" type="button" data-act="flip">Показать название</button>' +
         '<button class="btn fc-ans" type="button" data-act="no" hidden>Не знаю</button>' +
         '<button class="btn primary fc-ans" type="button" data-act="yes" hidden>Знаю</button>' +
-        "</div></article>";
+        "</div>" +
+        '<p class="fc-keys"><span><kbd>Пробел</kbd> показать</span><span><kbd>←</kbd> не знаю</span><span><kbd>→</kbd> знаю</span><span><kbd>⌫</kbd> отменить</span></p>' +
+        "</article>";
       $(".fc", fcEl).photos = front;
     }
     // до ответа: банки с закрашенными этикетками (img/macro-fc), у микро — без фото стекла с номером (*-s.jpg)
@@ -468,6 +519,7 @@
       if (!card || card.classList.contains("flipped")) return;
       var it = byId[card.dataset.id];
       card.classList.add("flipped");
+      $(".fc-front", card).hidden = true;
       $(".fc-back", card).hidden = false;
       $(".fc-flip", card).hidden = true;
       $all(".fc-ans", card).forEach(function (b) { b.hidden = false; });
@@ -477,8 +529,20 @@
       card.replaceChild(box.firstChild, $(".prep-photos", card));
       card.photos = null;
       $('[data-act="yes"]', card).focus({ preventScroll: true });
+      // на телефоне название оказывается под фото — докручиваем, чтобы оно и строка «Описание» были видны над кнопками
+      var bar = $(".fc-actions", card).getBoundingClientRect();
+      var info = $(".fc-desc > summary, .fc-back > .fc-more", card) || $(".fc-back > .fc-kind", card);
+      info = info.getBoundingClientRect();
+      var visible = Math.min(window.innerHeight, bar.top) - 12;
+      if (info.bottom > visible) window.scrollBy({ top: info.bottom - visible, behavior: smooth() });
+    }
+    function toCardTop() {
+      var top = fcEl.getBoundingClientRect().top;
+      if (top < 0) window.scrollBy(0, top - 12);
     }
     function answer(knew) {
+      // для «Отменить» — как было до ответа
+      st.hist = (st.hist || []).concat([{ queue: st.queue.slice(), wrong: st.wrong.slice() }]).slice(-30);
       var id = st.queue.shift();
       if (!knew) {
         if (st.wrong.indexOf(id) === -1) st.wrong.push(id);
@@ -487,25 +551,50 @@
       }
       saveState();
       renderCard();
-      var top = fcEl.getBoundingClientRect().top;
-      if (top < 0) window.scrollBy(0, top - 12);
+      toCardTop();
+    }
+    // «Отменить»: вернуть прошлую карточку уже открытой — можно ответить ещё раз
+    function undo() {
+      if (!st.hist || !st.hist.length) return;
+      var h = st.hist.pop();
+      st.queue = h.queue;
+      st.wrong = h.wrong;
+      saveState();
+      renderCard();
+      toCardTop();
+      flip();
     }
     fcEl.addEventListener("click", function (e) {
+      var sum = e.target.closest("summary");
+      // раскрыто ли описание — запоминаем, следующая карточка откроется так же
+      if (sum && sum.parentNode.classList.contains("fc-desc")) { save("cards-desc", sum.parentNode.open ? "0" : "1"); return; }
       var b = e.target.closest("[data-act]");
       if (!b) return;
       var a = b.dataset.act;
       if (a === "flip") flip();
       else if (a === "yes" || a === "no") answer(a === "yes");
-      else if (a === "wrong") startDeck(st.deck, st.wrong);
-      else if (a === "again") startDeck(st.deck);
+      else if (a === "wrong") startDeck(st.deck, st.topic, st.wrong);
+      else if (a === "again") startDeck(st.deck, st.topic);
     });
     $all("[data-deck]").forEach(function (b) {
-      b.addEventListener("click", function () { startDeck(b.dataset.deck); });
+      b.addEventListener("click", function () { startDeck(b.dataset.deck, st.topic); });
     });
+    if (topicSel) topicSel.addEventListener("change", function () {
+      startDeck(st.deck, topicSel.value);
+      // фокус — на «Показать название», чтобы пробел сразу открывал карточку, а не список тем
+      var fb = $(".fc-flip", fcEl);
+      if (fb) fb.focus({ preventScroll: true });
+    });
+    if (undoBtn) undoBtn.addEventListener("click", undo);
     var restart = $("#fc-restart");
-    if (restart) restart.addEventListener("click", function () { startDeck(st.deck); });
+    if (restart) restart.addEventListener("click", function () { startDeck(st.deck, st.topic); });
     document.addEventListener("keydown", function (e) {
-      if (document.querySelector(".lb.on") || (e.target.closest && e.target.closest("input, textarea"))) return;
+      if (document.querySelector(".lb.on") || (e.target.closest && e.target.closest("input, textarea, select"))) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === "Backspace") {
+        if (st.hist && st.hist.length) { e.preventDefault(); undo(); }
+        return;
+      }
       var card = $(".fc[data-id]", fcEl);
       if (!card) return;
       var flipped = card.classList.contains("flipped");
@@ -515,7 +604,7 @@
     });
 
     if (st) renderCard();
-    else startDeck(deckIds.micro.length ? "micro" : "macro");
+    else startDeck(pool.micro.length ? "micro" : "macro", "");
   }
 
   /* ---------- страница вопросов ---------- */
