@@ -446,12 +446,6 @@ main { padding: 28px 0 96px; }
   background: linear-gradient(to bottom, transparent, var(--card) 14px);
 }
 .fc-actions .btn { flex: 1; min-height: 52px; font-size: 17px; }
-.fc-keys { display: none; margin: -4px 0 0; font-size: 13px; color: var(--muted-fg); }
-.fc-keys span { display: inline-block; white-space: nowrap; margin-right: 10px; }
-kbd {
-  display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px solid var(--border); border-bottom-width: 2px;
-  border-radius: 5px; background: var(--bg); font: 600 12px/1.5 var(--sans); text-align: center;
-}
 .fc-done { text-align: center; }
 .fc-done h2 { margin: 8px 0 0; font: 700 26px/1.25 var(--serif); }
 .fc-done p { margin: 0; color: var(--muted-fg); }
@@ -470,21 +464,17 @@ kbd {
 @media (min-width: 900px) {
   .fc[data-id] {
     max-width: 1000px; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-    grid-template-rows: minmax(0, 1fr) auto auto; column-gap: 28px; row-gap: 12px; padding: 24px;
+    grid-template-rows: minmax(0, 1fr) auto; column-gap: 28px; row-gap: 12px; padding: 24px;
     min-height: min(520px, calc(100vh - 300px));
   }
-  .fc[data-id] > .prep-photos { grid-column: 1; grid-row: 1 / span 3; align-self: start; }
-  .fc[data-id] > .fc-info, .fc[data-id] > .fc-actions, .fc[data-id] > .fc-keys { grid-column: 2; }
+  .fc[data-id] > .prep-photos { grid-column: 1; grid-row: 1 / span 2; align-self: start; }
+  .fc[data-id] > .fc-info, .fc[data-id] > .fc-actions { grid-column: 2; }
   /* высоту карточки задаёт фото; длинное описание прокручивается внутри правой колонки, кнопки стоят на месте */
   .fc[data-id] > .fc-info { contain: size; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; margin-right: -6px; }
   .fc[data-id] > .fc-actions { grid-row: 2; align-self: end; }
-  .fc[data-id] > .fc-keys { grid-row: 3; }
   .fc[data-id] .prep-photos .main { max-height: max(340px, calc(100vh - 420px)); object-fit: contain; }
   .fc[data-id] .prep-photos.micro .main:not(.contain) { background: #000; } /* поля по бокам — в цвет чёрного фона микроскопа */
   .fc-front:not([hidden]) { display: block; }
-}
-@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
-  .fc-keys { display: block; }
 }
 
 /* ---------- экран входа по коду ---------- */

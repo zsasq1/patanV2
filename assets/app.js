@@ -503,9 +503,7 @@
         '<button class="btn primary fc-flip" type="button" data-act="flip">Показать название</button>' +
         '<button class="btn fc-ans" type="button" data-act="no" hidden>Не знаю</button>' +
         '<button class="btn primary fc-ans" type="button" data-act="yes" hidden>Знаю</button>' +
-        "</div>" +
-        '<p class="fc-keys"><span><kbd>Пробел</kbd> показать</span><span><kbd>←</kbd> не знаю</span><span><kbd>→</kbd> знаю</span><span><kbd>⌫</kbd> отменить</span></p>' +
-        "</article>";
+        "</div></article>";
       $(".fc", fcEl).photos = front;
     }
     // до ответа: банки с закрашенными этикетками (img/macro-fc), у микро — без фото стекла с номером (*-s.jpg)
