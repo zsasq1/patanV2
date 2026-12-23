@@ -414,8 +414,13 @@
     mount();
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
-  else init();
+  // не DOMContentLoaded: он ждёт данные сайта (скрипты с defer), а окно ввода нужно сразу, как разобрана страница
+  if (document.readyState === "loading") {
+    document.addEventListener("readystatechange", function ready() {
+      document.removeEventListener("readystatechange", ready);
+      init();
+    });
+  } else init();
 
   // другие вкладки того же браузера: успешный вход открывает сайт и там, а неудачная попытка уменьшает остаток
   window.addEventListener("storage", function (e) {

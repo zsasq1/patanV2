@@ -48,12 +48,10 @@
     document.body.appendChild(fab);
     fab.addEventListener("click", function () {
       // держим на месте карточку, которую сейчас читают, — высота карточек меняется
-      var anchor = $all(".prep, .qa").filter(function (el) {
-        return !el.hidden && el.getBoundingClientRect().bottom > 0;
-      })[0];
-      var before = anchor ? anchor.getBoundingClientRect().top : 0;
+      var anchor = topCard();
+      var before = anchor ? cardTop(anchor) : 0;
       setQuiz(!document.body.classList.contains("quiz"));
-      if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - before);
+      if (anchor) pinCard(anchor, before);
     });
     if ("IntersectionObserver" in window) {
       new IntersectionObserver(function (entries) {
@@ -72,6 +70,8 @@
     if (page === "preps") syncAllPhotos();
     // кнопка «Перемешать» пропадает вместе с самопроверкой — возвращаем обычный порядок
     if (!on && shuffled) { shuffled = false; renderPreps(); }
+    sizeVer++;
+    sizeCards();
   }
   if (quizBtn) quizBtn.addEventListener("click", function () {
     setQuiz(!document.body.classList.contains("quiz"));
@@ -94,19 +94,24 @@
     if (/^\d+$/.test(q)) return String(n) === q || norm(String(n)).replace(/[^\d]+$/, "") === q;
     return text.indexOf(q) !== -1;
   }
+  // текст карточки для поиска собираем при первом обращении, а не при открытии страницы
+  function cardText(el) { return el.searchText || (el.searchText = norm(el.textContent)); }
   function applySearch() {
+    clearTimeout(searchTimer);
     var q = norm(searchInput ? searchInput.value.trim() : "").replace(/^№\s*/, "");
     var shown = 0;
-    $all("[data-text]").forEach(function (el) {
-      var ok = matches(el.dataset.text, el.dataset.n, q);
-      el.hidden = !ok;
-      if (ok) shown++;
-    });
+    // трогаем только то, что поменялось, — иначе браузер заново раскладывает всю страницу
+    function setHidden(el, hide) { if (el.hidden !== hide) el.hidden = hide; }
     $all("[data-group]").forEach(function (g) {
-      var any = $all("[data-text]", g).some(function (el) { return !el.hidden; });
-      g.hidden = !any;
+      var any = false;
+      $all("[data-text]", g).forEach(function (el) {
+        var ok = !q || matches(cardText(el), el.dataset.n, q);
+        setHidden(el, !ok);
+        if (ok) { any = true; shown++; }
+      });
+      setHidden(g, !any);
       var link = g.id && $('#toc a[href="#' + g.id + '"]');
-      if (link) link.hidden = !any;
+      if (link) setHidden(link, !any);
     });
     var other = $("#other");
     if (other && page === "preps") {
@@ -123,10 +128,205 @@
       empty.hidden = shown > 0;
       empty.textContent = "Ничего не найдено по запросу «" + (searchInput ? searchInput.value.trim() : "") + "». Попробуйте номер препарата или одно слово.";
     }
+    sizeCards();
   }
-  if (searchInput) searchInput.addEventListener("input", applySearch);
-  function indexText() {
-    $all("[data-text]").forEach(function (el) { el.dataset.text = norm(el.textContent); });
+  // пока человек печатает, список не дёргаем — ищем после короткой паузы
+  var searchTimer = 0;
+  if (searchInput) {
+    searchInput.addEventListener("input", function () {
+      pin = null;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(applySearch, 80);
+    });
+  }
+
+  /* ---------- высоты карточек и место на странице ---------- */
+  // Карточки за экраном браузер не раскладывает (content-visibility в style.css) — страница открывается сразу,
+  // но их высота сначала примерная. В свободное время раскладываем их по нескольку штук: браузер запоминает
+  // точную высоту. В старых браузерах (условие — то же, что в @supports) всё разложено сразу, как раньше.
+  var canSkip = !!(window.CSS && CSS.supports && CSS.supports("content-visibility", "auto") && CSS.supports("contain-intrinsic-size", "auto 1px"));
+  var listBox = $("#list"), listWidth = 0;
+  var cards = document.getElementsByClassName(page === "voprosy" ? "qa" : "prep"); // живой список: всегда текущие карточки
+  var sizeVer = 1;      // растёт, когда запомненные высоты устарели: другая ширина, шрифт, самопроверка
+  var sizing = false;   // идёт ли обход карточек
+  var sized = [];       // карточки, разложенные на прошлом шаге
+  var ownFonts = false; // шрифт понадобился карточкам, которые мы как раз раскладываем
+  var scrolledAt = 0, loadedAt = 0;
+  var pin = null;       // карточка, которую держим на месте: el, top — где должен быть верх, y и h — прокрутка и высота страницы после поправки
+
+  function cardTop(el) { return el.getBoundingClientRect().top; }
+  // верхняя карточка на экране
+  function topIndex() {
+    for (var i = 0; i < cards.length; i++) {
+      if (!cards[i].hidden && cards[i].getBoundingClientRect().bottom > 0) return i;
+    }
+    return cards.length;
+  }
+  function topCard() { return cards[topIndex()] || null; }
+  function onScreen(el) {
+    var r = el.getBoundingClientRect();
+    return r.bottom > 0 && r.top < window.innerHeight;
+  }
+  function pinCard(el, top) {
+    pin = { el: el, top: top, y: 0, h: 0 };
+    fixPin();
+    pinTimer(pin);
+  }
+  // отпускаем, когда всё улеглось
+  function pinTimer(p) {
+    setTimeout(function () {
+      if (pin !== p) return;
+      if (sizing || !loadedAt || root.classList.contains("gate-locked")) pinTimer(p);
+      else pin = null;
+    }, 4000);
+  }
+  function fixPin() {
+    if (!pin || root.classList.contains("gate-locked")) return;
+    var d = cardTop(pin.el) - pin.top;
+    if (Math.abs(d) > 0.5) window.scrollBy(0, Math.round(d));
+    pin.y = window.pageYOffset;
+    pin.h = root.scrollHeight;
+  }
+  // переход к карточке или теме: верх — там же, куда ставит scrollIntoView
+  function goTo(el) { pinCard(el, parseFloat(getComputedStyle(el).scrollMarginTop) || 0); }
+
+  function fontsLoading() { return !!document.fonts && document.fonts.status === "loading"; }
+  function idle(fn) {
+    if (window.requestIdleCallback) requestIdleCallback(fn, { timeout: 300 });
+    else setTimeout(fn, 20);
+  }
+  function sizeCards() {
+    if (!canSkip || sizing || !listBox) return;
+    sizing = true;
+    idle(sizeStep);
+  }
+  function sizeStep() {
+    // во время прокрутки не мешаем; пока грузится шрифт, высоты ещё не окончательные
+    if (Date.now() - scrolledAt < 120 || fontsLoading()) { setTimeout(sizeStep, 120); return; }
+    // в самопроверке ответы скрыты и карточки не пропускаются; до ввода кода страницы не видно
+    var off = document.body.classList.contains("quiz") || !listBox.offsetWidth;
+    var at = off ? 0 : topIndex(), keep = pin ? null : cards[at], top = keep ? cardTop(keep) : 0;
+    // карточки на экране (от at до end) браузер и так разложил и запомнил — их не трогаем
+    var end = at;
+    while (!off && end < cards.length && (cards[end].hidden || cardTop(cards[end]) < window.innerHeight)) end++;
+    var stay = off ? [] : sized.filter(onScreen);
+    var prev = sized.filter(function (el) { return stay.indexOf(el) === -1; });
+    var prevH = prev.map(function (el) { return el.offsetHeight; });
+    prev.forEach(function (el) { el.classList.remove("sizing"); });
+    sized = [];
+    if (off) { sizing = false; return; }
+    // сначала — карточки над экраном, от ближней к дальней (их высота сдвигает то, что читают), потом остальные
+    var t0 = Date.now(), again = false;
+    for (var i = 0; i < cards.length; i++) {
+      var el = cards[i < at ? at - 1 - i : i];
+      if (el.hidden || el.sizeVer === sizeVer) continue;
+      if (i >= at && i < end) { el.sizeVer = sizeVer; continue; }
+      if (sized.length && Date.now() - t0 >= 16) break;
+      el.classList.add("sizing");
+      el.offsetHeight; // раскладка — здесь
+      el.sizeVer = sizeVer;
+      cardText(el);
+      sized.push(el);
+    }
+    // высота не запомнилась (карточку успел спрятать поиск или в этот миг пришёл шрифт) — разложим ещё раз
+    prev.forEach(function (el, k) {
+      if (!el.hidden && el.offsetHeight === prevH[k]) return;
+      el.sizeTries = (el.sizeTries || 0) + 1;
+      if (el.sizeTries < 5) { el.sizeVer = 0; again = again || !el.hidden; }
+    });
+    if (fontsLoading()) ownFonts = true;
+    if (pin) fixPin();
+    else if (keep) {
+      var d = cardTop(keep) - top;
+      if (Math.abs(d) > 0.5) window.scrollBy(0, Math.round(d));
+    }
+    var more = sized.length > 0 || again;
+    sized = sized.concat(stay);
+    if (!more) { sizing = false; return; }
+    // высоту браузер запоминает при отрисовке кадра — снимаем метку после него
+    requestAnimationFrame(function () { idle(sizeStep); });
+  }
+
+  // «Назад» и обновление страницы: браузер помнит только пиксели, а высоты выше ещё примерные —
+  // поэтому сами помним карточку и её место на экране (для каждой записи в истории отдельно)
+  function placeKey() {
+    var s = history.state;
+    if (!s || !s.place) {
+      s = { place: Date.now().toString(36) + Math.random().toString(36).slice(2, 7) };
+      try { history.replaceState(s, ""); } catch (e) {}
+    }
+    return s.place;
+  }
+  function places() {
+    try { return JSON.parse(sessionStorage.getItem("patanV2-places")) || []; } catch (e) { return []; }
+  }
+  function savePlace() {
+    if (root.classList.contains("gate-locked")) return;
+    try {
+      var key = placeKey(), el = window.pageYOffset > 0 ? topCard() : null;
+      var all = places().filter(function (p) { return p[0] !== key; });
+      all.push(el ? [key, el.id, Math.round(cardTop(el) * 100) / 100] : [key]);
+      sessionStorage.setItem("patanV2-places", JSON.stringify(all.slice(-30)));
+    } catch (e) {}
+  }
+  // true — вернулись на прежнее место, к #ссылке переходить не надо
+  function restorePlace() {
+    try {
+      var nav = performance.getEntriesByType("navigation")[0];
+      var old = history.state && history.state.place;
+      var key = placeKey();
+      if (!nav || (nav.type !== "back_forward" && nav.type !== "reload")) return false;
+      var p = places().filter(function (x) { return x[0] === key; })[0];
+      if (!p || !old) return false;
+      if (p.length === 1) return true; // были в самом верху
+      var el = document.getElementById(p[1]);
+      if (!el || el.hidden) return false;
+      history.scrollRestoration = "manual";
+      var auto = function () { setTimeout(function () { history.scrollRestoration = "auto"; }, 0); };
+      if (document.readyState === "complete") auto(); else window.addEventListener("load", auto);
+      pinCard(el, p[2]);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  if (listBox && (page === "preps" || page === "voprosy")) {
+    // человек сам листает, нажимает или печатает — карточку больше не держим
+    ["wheel", "touchstart", "mousedown", "keydown"].forEach(function (type) {
+      window.addEventListener(type, function () {
+        if (!root.classList.contains("gate-locked")) pin = null;
+      }, { passive: true, capture: true });
+    });
+    window.addEventListener("scroll", function () {
+      if (pin && window.pageYOffset === pin.y) return; // это наша поправка
+      scrolledAt = Date.now();
+      if (sized.length) sizeCards(); // отпустить карточку, которая была на экране
+      if (!pin) return;
+      // сдвиг при загрузке или вместе с высотой страницы — это браузер сам подправил прокрутку, вернём карточку на место
+      if (!loadedAt || Date.now() - loadedAt < 500 || root.scrollHeight !== pin.h) fixPin();
+      else if (Math.abs(cardTop(pin.el) - pin.top) > 2) pin = null;
+    }, { passive: true });
+    if ("ResizeObserver" in window) {
+      new ResizeObserver(function () {
+        if (listBox.offsetWidth !== listWidth) {
+          listWidth = listBox.offsetWidth;
+          sizeVer++;
+          sizeCards();
+        }
+        fixPin();
+      }).observe(document.body);
+    }
+    if (document.fonts && document.fonts.addEventListener) {
+      document.fonts.addEventListener("loadingdone", function () {
+        // свои карточки ещё не отпущены и пересчитаются сами; иначе запомненные высоты — под старый шрифт
+        if (!ownFonts) sizeVer++;
+        ownFonts = false;
+        sizeCards();
+      });
+    }
+    window.addEventListener("load", function () { loadedAt = Date.now(); });
+    window.addEventListener("popstate", function () { pin = null; });
+    window.addEventListener("pagehide", savePlace);
+    document.addEventListener("visibilitychange", function () { if (document.hidden) savePlace(); });
   }
 
   /* ---------- вспомогательная разметка ---------- */
@@ -160,6 +360,69 @@
   function fcPhoto(p) {
     return { src: p.src.replace("img/macro/", "img/macro-fc/"), alt: p.alt, credit: p.credit, note: p.note };
   }
+  // Уменьшенные версии лежат в img/web/, их делает tools/make-img.js; window.FOTO (в конце preparaty.js) — исходное фото → [ширина, высота].
+  // Записи нет (новое фото, скрипт не запускали) или браузер не знает WebP — показывается исходное JPG.
+  // В src всегда исходное фото: его открывает лайтбокс; на экран идёт версия из srcset.
+  var FOTO = window.FOTO || {}, noWebp = false;
+  function webSrc(src, v) { return base + src.replace(/^img\//, "img/web/").replace(/\.\w+$/, "-" + v + ".webp"); }
+  function photoView(p, thumb) {
+    var s = FOTO[p.src], v = { srcset: "", sizes: "", ar: "" };
+    if (!s) return v;
+    // высота фото, вписанного целиком, известна до загрузки — страница не прыгает
+    if (!thumb && contain(p)) v.ar = "auto " + s[0] + " / " + s[1];
+    if (noWebp) return v;
+    if (thumb) { v.srcset = webSrc(p.src, "t") + " 192w"; v.sizes = "64px"; return v; }
+    var set = [];
+    if (s[0] > 480) set.push(webSrc(p.src, 480) + " 480w");
+    set.push(webSrc(p.src, 800) + " " + Math.min(s[0], 800) + "w");
+    // крупнее 800 точек фото бывает только в карточках на широком экране или когда у широкого снимка обрезаны бока
+    var wide = page === "cards" ? s[0] >= s[1] && window.matchMedia("(min-width: 721px)").matches : !contain(p) && s[0] > s[1] * 1.2;
+    if (wide && s[0] > 1080) set.push(webSrc(p.src, 1080) + " 1080w");
+    else if (wide && s[0] > 800) set.push(photoSrc(p) + " " + s[0] + "w");
+    v.srcset = set.join(", ");
+    v.sizes = page === "cards" ? "(max-width: 720px) 100vw, (max-width: 899px) 600px, 540px" : "(max-width: 720px) 100vw, 420px";
+    return v;
+  }
+  function photoAttrs(p, thumb) {
+    var v = photoView(p, thumb);
+    return (v.srcset ? ' sizes="' + v.sizes + '" srcset="' + v.srcset + '"' : "") + ' src="' + photoSrc(p) + '"' +
+      (v.ar ? ' style="--ar: ' + v.ar + '"' : "") + ' decoding="async"';
+  }
+  function setPhoto(img, p, thumb) {
+    var v = photoView(p, thumb), src = photoSrc(p);
+    if (img.getAttribute("src") === src && (img.getAttribute("srcset") || "") === v.srcset) return;
+    img.decoding = "sync"; // при замене прежнее фото не сменяется пустым местом
+    if (v.ar) img.style.setProperty("--ar", v.ar);
+    else img.style.removeProperty("--ar");
+    if (v.srcset) {
+      img.setAttribute("sizes", v.sizes);
+      img.setAttribute("srcset", v.srcset);
+      img.src = src;
+    } else {
+      img.src = src;
+      onlySrc(img);
+    }
+  }
+  function saveData() { return !!(navigator.connection && navigator.connection.saveData); }
+  function onlySrc(img) { img.removeAttribute("srcset"); img.removeAttribute("sizes"); }
+  // уменьшенная версия не открылась — показываем исходное фото
+  document.addEventListener("error", function (e) {
+    var img = e.target;
+    if (img && img.tagName === "IMG" && img.getAttribute("srcset")) onlySrc(img);
+  }, true);
+  (function () {
+    var t = new Image();
+    t.onerror = function () { noWebp = true; $all(".prep-photos img").forEach(onlySrc); };
+    t.src = "data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA";
+  })();
+  // первое фото страницы (или то, на которое ведёт ссылка #mi-32) грузится сразу и первым, остальные — по мере прокрутки
+  var firstDone = false;
+  function isFirst(it) {
+    if (firstDone) return false;
+    var h = byId[location.hash.slice(1)];
+    if (h && h !== it && (h.photos || []).length) return false;
+    return (firstDone = true);
+  }
   function isQuizClosed(holder) {
     return document.body.classList.contains("quiz") && !holder.classList.contains("open");
   }
@@ -179,7 +442,7 @@
       var p = photos[k] || (it.photos || [])[k];
       if (!p) return;
       var q = masked ? fcPhoto(p) : p;
-      img.src = photoSrc(q);
+      setPhoto(img, q, !img.classList.contains("main"));
       img.alt = secret ? "Фото препарата" : (p.alt || it.name);
       img.classList.toggle("contain", contain(q));
     });
@@ -197,19 +460,19 @@
     return textCache[it.id];
   }
 
-  // o.secret: для флеш-карточек — в alt нет названия, фото грузятся сразу; o.notes: пояснения под фото; o.photos: свой набор фото
+  // o.secret: в alt нет названия; o.eager: для флеш-карточек — фото грузятся сразу; o.notes: пояснения под фото; o.photos: свой набор фото
   function photoBlock(it, o) {
     o = o || {};
     var secret = o.secret, photos = o.photos || it.photos || [];
     if (o.masked && it.kind === "macro") photos = photos.map(fcPhoto);
     var ph = '<div class="prep-photos ' + it.kind + '">';
     var alt = function (p) { return secret ? "Фото препарата" : (p.alt || it.name); };
-    var lazy = secret ? "" : ' loading="lazy"';
+    var lazy = o.eager ? "" : ' loading="lazy"';
     if (photos.length) {
-      ph += '<img class="main' + (contain(photos[0]) ? " contain" : "") + '" src="' + photoSrc(photos[0]) + '" alt="' + alt(photos[0]) + '"' + lazy + ' draggable="false" data-i="0">';
+      ph += '<img class="main' + (contain(photos[0]) ? " contain" : "") + '"' + (o.eager || isFirst(it) ? ' fetchpriority="high"' : lazy) + photoAttrs(photos[0]) + ' alt="' + alt(photos[0]) + '" draggable="false" data-i="0">';
       if (photos.length > 1) {
         ph += '<div class="thumbs">' + photos.map(function (p, i) {
-          return '<img' + (i ? "" : ' class="cur"') + ' src="' + photoSrc(p) + '" alt="' + alt(p) + '"' + lazy + ' draggable="false" data-i="' + i + '">';
+          return '<img' + (i ? "" : ' class="cur"') + lazy + photoAttrs(p, true) + ' alt="' + alt(p) + '" draggable="false" data-i="' + i + '">';
         }).join("") + "</div>";
       }
       // под фото — только пояснения; кто автор и какая лицензия — в списке «Источники фото» внизу страницы
@@ -279,12 +542,12 @@
         return '<section data-group><h2 class="group-title">' + g.group + ' <span class="count">' + g.items.length + "</span></h2>" + g.items.map(prepCard).join("") + "</section>";
       }).join("");
     }
+    pin = null;
     out.innerHTML = html;
     $all(".switch [data-tab]").forEach(function (b) {
       if (b.dataset.tab === tab) b.setAttribute("aria-current", "page");
       else b.removeAttribute("aria-current");
     });
-    indexText();
     applySearch();
   }
 
@@ -299,16 +562,16 @@
     var target = fromHash();
     setQuiz(load("quiz-preps") === "1");
     renderPreps();
-    if (target && byId[target]) {
+    if (!restorePlace() && target && byId[target]) {
       var el = document.getElementById(target);
-      if (el) setTimeout(function () { el.scrollIntoView(); }, 50);
+      if (el) goTo(el);
     }
     $all(".switch [data-tab]").forEach(function (b) {
       b.addEventListener("click", function (e) {
         e.preventDefault();
         tab = b.dataset.tab;
         shuffled = false;
-        history.replaceState(null, "", "#" + tab);
+        history.replaceState(history.state, "", "#" + tab);
         renderPreps();
         window.scrollTo(0, 0);
       });
@@ -317,13 +580,13 @@
       var h = fromHash();
       renderPreps();
       var el = h && document.getElementById(h);
-      if (el) el.scrollIntoView();
+      if (el) goTo(el);
     });
     var otherBtn = $("#other");
     if (otherBtn) otherBtn.addEventListener("click", function () {
       tab = otherBtn.dataset.tab;
       shuffled = false;
-      history.replaceState(null, "", "#" + tab);
+      history.replaceState(history.state, "", "#" + tab);
       renderPreps();
       window.scrollTo(0, 0);
     });
@@ -369,7 +632,7 @@
     k = (k + photos.length) % photos.length;
     var masked = shouldMask(holder, it);
     var p = photos[k];
-    img.src = photoSrc(masked ? fcPhoto(p) : p);
+    setPhoto(img, masked ? fcPhoto(p) : p);
     var secret = holder.classList.contains("fc") ? !holder.classList.contains("flipped") : isQuizClosed(holder);
     img.alt = secret ? "Фото препарата" : (p.alt || it.name);
     img.dataset.i = k;
@@ -488,7 +751,7 @@
       var front = frontPhotos(it);
       var body = prepBody(it);
       var more = '<a class="fc-more" href="' + base + "#" + it.id + '">' + (body ? "Открыть в списке препаратов" : "Описание препарата") + "</a>";
-      fcEl.innerHTML = '<article class="fc" data-id="' + it.id + '">' + photoBlock(it, { secret: true, photos: front }) +
+      fcEl.innerHTML = '<article class="fc" data-id="' + it.id + '">' + photoBlock(it, { secret: true, eager: true, photos: front }) +
         '<div class="fc-info">' +
         '<div class="fc-front"><div class="fc-kind">' + kindName(it) + "</div><h2>Что это за препарат?</h2>" +
         "<p>Вспомни номер и название, потом проверь себя.</p></div>" +
@@ -505,6 +768,40 @@
         '<button class="btn primary fc-ans" type="button" data-act="yes" hidden>Знаю</button>' +
         "</div></article>";
       $(".fc", fcEl).photos = front;
+      loadAhead();
+    }
+    // заранее, когда текущее фото уже на экране: у макро — фото без закрашенных этикеток (покажется после ответа),
+    // и фото следующей карточки. Дальше по колоде не грузим; в режиме экономии трафика — ничего
+    var ahead = [];
+    function loadAhead() {
+      var id = st.queue[0], main = $(".prep-photos .main", fcEl);
+      if (saveData()) return;
+      function go() {
+        main.removeEventListener("load", go);
+        if (st.queue[0] !== id) return;
+        ahead = [];
+        if (byId[id].kind !== "macro") return next();
+        var full = preload(byId[id].photos);
+        full.onload = full.onerror = next;
+      }
+      function next() {
+        var it = st.queue[0] === id && byId[st.queue[1]];
+        if (it) preload(frontPhotos(it));
+      }
+      if (main.complete && main.naturalWidth) go();
+      else main.addEventListener("load", go);
+    }
+    // так же, как их покажет карточка: первое — крупно, все — миниатюрами
+    function preload(photos) {
+      function get(p, thumb) {
+        var im = new Image();
+        setPhoto(im, p, thumb);
+        ahead.push(im);
+        return im;
+      }
+      var main = get(photos[0], false);
+      if (photos.length > 1) photos.forEach(function (p) { get(p, true); });
+      return main;
     }
     // до ответа: банки с закрашенными этикетками (img/macro-fc), у микро — без фото стекла с номером (*-s.jpg)
     function frontPhotos(it) {
@@ -522,10 +819,17 @@
       $(".fc-flip", card).hidden = true;
       $all(".fc-ans", card).forEach(function (b) { b.hidden = false; });
       // после ответа — все фото как есть: с этикетками и фото стекла
-      var box = document.createElement("div");
-      box.innerHTML = photoBlock(it);
-      card.replaceChild(box.firstChild, $(".prep-photos", card));
-      card.photos = null;
+      if (card.photos && card.photos.length === it.photos.length) {
+        // набор фото тот же — меняем их на месте, без мигания
+        card.photos = null;
+        setMain($(".prep-photos .main", card), 0);
+        syncHolderPhotos(card);
+      } else {
+        var box = document.createElement("div");
+        box.innerHTML = photoBlock(it, { eager: true });
+        card.replaceChild(box.firstChild, $(".prep-photos", card));
+        card.photos = null;
+      }
       $('[data-act="yes"]', card).focus({ preventScroll: true });
       // на телефоне название оказывается под фото — докручиваем, чтобы оно и строка «Описание» были видны над кнопками
       var bar = $(".fc-actions", card).getBoundingClientRect();
@@ -650,12 +954,18 @@
       });
     }
     setQuiz(load("quiz-voprosy") === "1");
-    indexText();
     applySearch();
-    if (location.hash) {
-      var t = document.getElementById(location.hash.slice(1));
-      if (t) setTimeout(function () { t.scrollIntoView(); }, 50);
-    }
+    var toHash = function () {
+      var t = location.hash && document.getElementById(location.hash.slice(1));
+      if (t) goTo(t);
+    };
+    if (!restorePlace()) toHash();
+    window.addEventListener("hashchange", function () {
+      // у записи, где уже были, есть свой state — туда браузер возвращает сам
+      if (history.state) return;
+      toHash();
+      placeKey();
+    });
   }
 
   /* ---------- лайтбокс с зумом ---------- */
@@ -678,7 +988,6 @@
   function show(i) {
     gi = (i + gallery.length) % gallery.length;
     scale = 1; tx = 0; ty = 0;
-    lbImg.src = gallery[gi].src;
     lbImg.alt = gallery.secret ? "Фото препарата" : gallery[gi].alt;
     // в самопроверке подпись с названием выдала бы ответ
     var pos = gallery.length > 1 ? (gi + 1) + " из " + gallery.length : "";
@@ -688,17 +997,59 @@
     $(".lb-next", lb).style.visibility = gallery.length > 1 ? "visible" : "hidden";
     fitBar();
     applyT();
+    loadLb(gallery[gi]);
+  }
+  // пока грузится исходное фото, на его месте и в том же размере — уменьшенная версия
+  var lbLow = null, lbWait = null, lbSeen = {};
+  function putLb(src, low) {
+    lbLow = low || null;
+    fitLow();
+    lbImg.src = src;
+    lbImg.style.visibility = "";
+  }
+  function fitLow() {
+    lbImg.style.width = !lbLow ? "" : Math.min(lbLow[0], window.innerWidth * 0.96,
+      (lb.clientHeight - 72 - $(".lb-bar", lb).offsetHeight) * lbLow[0] / lbLow[1]) + "px";
+  }
+  function stopLb() {
+    if (!lbWait) return;
+    lbWait.onload = lbWait.onerror = null;
+    lbWait.removeAttribute("src"); // пролистнули или закрыли — недогруженное фото больше не нужно
+    lbWait = null;
+  }
+  function fetchLb(src, done) {
+    var im = lbWait = new Image();
+    im.onload = im.onerror = function (e) { lbWait = null; done(e.type === "load"); };
+    im.src = src;
+  }
+  function loadLb(p) {
+    stopLb();
+    function full() {
+      fetchLb(p.src, function (ok) {
+        if (!ok) return;
+        lbSeen[p.src] = true;
+        putLb(p.src);
+        // следующее фото листают почти всегда — его уменьшенная версия пусть будет готова
+        var next = gallery[(gi + 1) % gallery.length];
+        if (next !== p && next.low && !saveData()) new Image().src = next.low;
+      });
+    }
+    if (!p.low || lbSeen[p.src]) putLb(p.src);
+    else if (p.ready) { putLb(p.low, p.size); full(); }
+    else fetchLb(p.low, function (ok) { if (ok) { putLb(p.low, p.size); full(); } else putLb(p.src); });
   }
   // подпись бывает в 1–3 строки — фото не должно заходить под нижнюю панель
-  function fitBar() { lb.style.setProperty("--bar", $(".lb-bar", lb).offsetHeight + "px"); }
+  function fitBar() { lb.style.setProperty("--bar", $(".lb-bar", lb).offsetHeight + "px"); fitLow(); }
   window.addEventListener("resize", function () { if (lb.classList.contains("on")) fitBar(); });
   function openLb(imgs, i) {
     gallery = imgs; lastFocus = document.activeElement;
     lb.classList.add("on"); document.body.style.overflow = "hidden";
+    lbImg.style.visibility = "hidden"; // прошлое фото не показываем, пока новое не готово
     show(i); $(".lb-close", lb).focus();
   }
   function closeLb() {
     lb.classList.remove("on"); document.body.style.overflow = "";
+    stopLb();
     if (lastFocus) lastFocus.focus();
   }
   document.addEventListener("click", function (e) {
@@ -709,7 +1060,13 @@
     $all("img", wrap).forEach(function (im) {
       if (seen[im.dataset.i]) return;
       seen[im.dataset.i] = true;
-      imgs[+im.dataset.i] = { src: im.src, alt: im.alt };
+      // src — исходное фото (в самопроверке — копия с закрашенной этикеткой), low — уменьшенная версия
+      var key = im.getAttribute("src").slice(base.length);
+      var ready = im.classList.contains("main") && im.complete && im.naturalWidth > 0 && !!im.getAttribute("srcset");
+      imgs[+im.dataset.i] = {
+        src: im.src, alt: im.alt, size: FOTO[key], ready: ready,
+        low: ready ? im.currentSrc : FOTO[key] && !noWebp ? webSrc(key, 800) : ""
+      };
     });
     imgs = imgs.filter(Boolean);
     var holder = img.closest(".prep, .fc");

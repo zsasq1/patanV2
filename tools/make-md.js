@@ -1,7 +1,7 @@
 // Собирает MD-файлы «для нейросети» из данных сайта: ответы на вопросы + все микро- и макропрепараты.
-// Запуск из корня репозитория:  node tools/make-md.js
+// Запускается вместе со всем остальным командой  node tools/build.js
 // Результат: data/patanatomiya-k1.md и k2/data/patanatomiya-k2.md (их скачивают кнопкой «Скачать MD»).
-// После любой правки data/*.js или k2/data/*.js файл нужно пересобрать.
+// После любой правки data/*.js или k2/data/*.js файл нужно пересобрать. Дата выгрузки меняется только вместе с текстом.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -224,7 +224,9 @@ function build(cfg) {
   });
 
   const text = L.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
-  fs.writeFileSync(path.join(ROOT, cfg.out), text);
+  const file = path.join(ROOT, cfg.out);
+  const noDate = t => t.replace(/^- Выгружено: .*$/m, "");
+  if (!fs.existsSync(file) || noDate(fs.readFileSync(file, "utf8")) !== noDate(text)) fs.writeFileSync(file, text);
   return { out: cfg.out, q: qs.length, micro: micro.length, macro: macro.length, kb: Math.round(Buffer.byteLength(text) / 1024) };
 }
 
