@@ -91,10 +91,10 @@
   // «120» находит и «120г», «42» — и «42а». Остальное — слова: в карточке должны быть все, в любом порядке.
   // Несколько слов ищем без окончаний («виды некроза» = «некроз, вид»); одно — как набрано.
   // Короткие слова — только с начала слова, иначе «рак» найдётся в «характеристике».
-  // loose — второй заход, если ничего не нашлось: и одно слово без окончания, и короткие где угодно.
+  // stem — и одно слово без окончания; anywhere — короткие слова и в середине слова (когда иначе ничего не нашлось).
   var SMALL = " а без в во для до за и из или к как ко на над не о об от по под при с со у что ";
   var ENDING = /(?:иями|ями|ами|ией|иям|ием|иях|ого|его|ому|ему|ыми|ими|ая|яя|ое|ее|ые|ие|ый|ий|ой|ей|ом|ем|ах|ях|ам|ям|ов|ев|ую|юю|ых|их|ым|им|ия|ию|ии|ы|и|а|я|о|е|у|ю|ь|й)$/;
-  function parseQuery(q, loose) {
+  function parseQuery(q, stem, anywhere) {
     if (/^\d+$/.test(q)) return { num: q, words: [], text: q };
     var all = q.split(/[^а-яa-z0-9]+/).filter(Boolean);
     var words = all.filter(function (w) { return SMALL.indexOf(" " + w + " ") === -1; });
@@ -103,13 +103,13 @@
     words = words.map(function (w) {
       var root = "";
       if (/^\d+$/.test(w)) return new RegExp("(^|\\D)(" + w + ")(?!\\d)", "g");
-      if ((many || loose) && w.length > 3) {
+      if ((many || stem) && w.length > 3) {
         var s = w.replace(ENDING, "");
         w = s.length > 2 ? s : w.slice(0, 3);
         // беглая гласная: «почек» — «почки», «белок» — «белка», «пятен» — «пятна»
         if (w.length > 3) root = w.replace(w.length > 4 ? /([^аеиоуыэюяь])[ео]?([кн])$/ : /([^аеиоуыэюяь])([кн])$/, "$1[ео]?$2");
       }
-      return new RegExp((w.length < 5 && !loose ? "(^|[^а-яa-z0-9])" : "()") + "(" + (root || w) + "[а-яa-z]*)", "g");
+      return new RegExp((w.length < 5 && !anywhere ? "(^|[^а-яa-z0-9])" : "()") + "(" + (root || w) + "[а-яa-z]*)", "g");
     });
     // одни знаки, например «★», — ищем как есть
     if (!words.length && q) words = [new RegExp("()(" + q.replace(/[^\s]/g, "\\$&") + ")", "g")];
@@ -127,6 +127,94 @@
   }
   // текст карточки собираем при первом обращении, а не при открытии страницы
   function cardText(el) { return el.searchText || (el.searchText = plain(el)); }
+
+  /* опечатки: слово, которого на странице нет, заменяем самым похожим из тех, что есть */
+  // похожие на слух буквы и пропущенные вторые («гемораги») — половина ошибки
+  var ALIKE = "ао еи еэ еы ея эи ия иы ий ей юу бп вф гк гх дт жш жщ зс цс шщ чщ чш ьъ";
+  function alike(a, b) { return ALIKE.indexOf(a + b) !== -1 || ALIKE.indexOf(b + a) !== -1; }
+  function extra(s, i) { return s[i] === s[i - 1] || s[i] === "ь" || s[i] === "ъ" ? 0.5 : 1; }
+  // сколько ошибок в слове q, если человек набирал w или его начало; больше limit — не считаем.
+  // каждая ненабранная буква в конце w — ещё 0,2: иначе «рахит» превращался бы в «архитектонику»
+  function typos(q, w, limit) {
+    var n = Math.min(w.length, q.length + Math.ceil(limit) + 1), prev2, prev = [0], row, i, j;
+    for (j = 1; j <= n; j++) prev[j] = prev[j - 1] + extra(w, j - 1);
+    for (i = 1; i <= q.length; i++) {
+      row = [prev[0] + extra(q, i - 1)];
+      var low = row[0];
+      for (j = 1; j <= n; j++) {
+        var a = q[i - 1], b = w[j - 1];
+        var c = Math.min(
+          prev[j - 1] + (a === b ? 0 : alike(a, b) ? 0.5 : 1),
+          prev[j] + extra(q, i - 1), row[j - 1] + extra(w, j - 1));
+        if (i > 1 && j > 1 && a === w[j - 2] && b === q[i - 2]) c = Math.min(c, prev2[j - 2] + 1); // буквы местами
+        row[j] = c;
+        if (c < low) low = c;
+      }
+      if (low > limit) return 99;
+      prev2 = prev;
+      prev = row;
+    }
+    return Math.min.apply(null, prev.map(function (c, k) { return c + (w.length - k) * 0.2; }));
+  }
+  function allItems() {
+    var out = [];
+    if (page === "preps") ["micro", "macro"].forEach(function (k) {
+      (DATA[k] || []).forEach(function (g) { out = out.concat(g.items); });
+    });
+    return out;
+  }
+  var vocab = null, nearest = {};
+  function nearestWord(q) {
+    if (nearest[q] !== undefined) return nearest[q];
+    if (!vocab) {
+      vocab = {};
+      (page === "preps" ? allItems().map(itemText) : Array.prototype.map.call(cards, cardText)).forEach(function (text) {
+        text.split(/[^а-яa-z]+/).forEach(function (w) { if (w.length > 3) vocab[w] = (vocab[w] || 0) + 1; });
+      });
+    }
+    // чем длиннее слово, тем больше ошибок прощаем; поровну — берём более частое слово
+    var len = q.length, best = "", bestCost = len < 8 ? 1 : len < 11 ? 2 : 3;
+    for (var w in vocab) {
+      // начало должно быть похоже (первая буква та же, пропущена или лишняя, в длинном слове — ошибочная) — остальные слова не считаем
+      if (w.length < len - 3 || !(w[0] === q[0] || w[1] === q[0] || w[0] === q[1] || (len > 5 && w[1] === q[1]) || alike(w[0], q[0]))) continue;
+      var c = typos(q, w, bestCost);
+      if (c < bestCost || (c === bestCost && (!best || vocab[w] > vocab[best]))) { best = w; bestCost = c; }
+    }
+    return (nearest[q] = best);
+  }
+  // забыли переключить язык: «ytrhjp» — это «некроз»
+  function otherKeys(q) {
+    var en = "`qwertyuiop[]asdfghjkl;'zxcvbnm,.", ru = "ейцукенгшщзхъфывапролджэячсмитьбю";
+    return q.replace(/[^\s]/g, function (c) { return en.indexOf(c) === -1 ? c : ru[en.indexOf(c)]; });
+  }
+  // как понимать запрос: как набран → без окончаний → с исправленными опечатками → куски слов
+  function pickQuery(q, list) {
+    var query = parseQuery(q), items = allItems(), res = null;
+    if (!q || query.num) return query;
+    function here(x) { return list.some(function (el) { return matches(cardText(el), el.dataset.n, x); }); }
+    function any(x) { return here(x) || items.some(function (it) { return matches(itemText(it), it.n, x); }); }
+    function attempt(text, stem, anywhere, where) {
+      var x = parseQuery(text, stem, anywhere);
+      if (res || !(where || any)(x)) return;
+      res = x;
+      if (text !== q) res.fixed = text;
+    }
+    attempt(q, false, false, here);
+    attempt(q, true, false, here);
+    attempt(q, true); // есть в соседнем разделе (микро — макро)
+    if (q.length > 2) {
+      var texts = /[a-z]/.test(q) && !/[а-я]/.test(q) ? [otherKeys(q), q] : [q];
+      if (texts.length > 1) attempt(texts[0], true);
+      texts.forEach(function (text) {
+        if (res) return;
+        var fixed = text.replace(/[а-яa-z]{4,}/g, function (w) { return any(parseQuery(w, true)) ? w : nearestWord(w) || w; });
+        if (fixed !== text) attempt(fixed, true);
+      });
+    }
+    attempt(q, true, true);
+    return res || query;
+  }
+
   var later = [], laterTimer = 0;
   function showLater() {
     later.splice(0, 5).forEach(function (el) { el.hidden = false; });
@@ -137,9 +225,8 @@
     clearTimeout(laterTimer);
     later = [];
     var q = norm(searchInput ? searchInput.value.trim() : "").replace(/^№\s*/, "");
-    var list = $all("[data-text]"), query = parseQuery(q);
+    var query = pickQuery(q, $all("[data-text]"));
     var fits = function (el) { return matches(cardText(el), el.dataset.n, query); };
-    if (q && !query.num && !list.some(fits)) query = parseQuery(q, true);
     var hits = [];
     // трогаем только то, что поменялось, — иначе браузер заново раскладывает всю страницу
     function setHidden(el, hide) { if (el.hidden !== hide) el.hidden = hide; }
@@ -181,7 +268,7 @@
 
   // Лучшие совпадения — ссылками над ответами: сначала те, где слова в самом вопросе (названии),
   // потом где они стоят рядом, как в запросе, потом где встречаются чаще
-  var foundBox = null;
+  var foundBox = null, fixNote = null;
   function rankHits(hits, query) {
     var many = query.words.length > 1;
     var all = hits.map(function (el, i) {
@@ -210,7 +297,12 @@
       foundBox.className = "found";
       foundBox.setAttribute("aria-label", "Лучшие совпадения");
       listBox.parentNode.insertBefore(foundBox, listBox);
+      fixNote = document.createElement("p");
+      fixNote.className = "fix";
+      listBox.parentNode.insertBefore(fixNote, foundBox);
     }
+    fixNote.hidden = !query.fixed;
+    fixNote.textContent = query.fixed ? "Исправлено на «" + query.fixed + "»" : "";
     foundBox.hidden = !best.length;
     foundBox.textContent = "";
     best.forEach(function (b) {

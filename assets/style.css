@@ -288,7 +288,8 @@ div.star p:last-child { margin-bottom: 0; }
 .found a + a { border-top: 1px solid var(--border); }
 .found a:hover { background: var(--muted); }
 .found .n { flex: none; min-width: 28px; font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums; }
-.other:not([hidden]) + .found { margin-top: 12px; }
+.other:not([hidden]) + .fix, .other:not([hidden]) + .fix + .found { margin-top: 12px; }
+.fix { margin: 4px 0 8px; color: var(--muted-fg); }
 /* названия препаратов в самопроверке — подсказка */
 .quiz[data-page="preps"] .found { display: none; }
 /* на телефоне половину экрана занимает клавиатура — результаты поднимаем к строке поиска */
