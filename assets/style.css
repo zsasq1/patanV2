@@ -408,6 +408,12 @@ main { padding: 28px 0 96px; }
 }
 .toc a:hover { color: var(--fg); background: var(--muted); }
 .toc .n { flex: none; font-variant-numeric: tabular-nums; opacity: .8; }
+.bilety { display: grid; gap: 8px; margin-bottom: 20px; }
+.bilet { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.bilet summary { padding: 12px 20px; cursor: pointer; font-weight: 600; }
+.bilet ol { margin: 0; padding: 0 20px 14px 42px; }
+.bilet li { padding: 5px 0; }
+.bilet a { color: var(--fg); text-decoration-color: var(--term); text-underline-offset: 3px; }
 .qa {
   background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg);
   padding: 22px 24px; margin-bottom: 12px;

@@ -113,6 +113,8 @@
       var link = g.id && $('#toc a[href="#' + g.id + '"]');
       if (link) setHidden(link, !any);
     });
+    // список билетов — не ответ: во время поиска он только мешает
+    $all(".bilety").forEach(function (el) { setHidden(el, !!q); });
     var other = $("#other");
     if (other && page === "preps") {
       var ot = tab === "micro" ? "macro" : "micro";
@@ -926,8 +928,19 @@
           inRow ? nums[0] + "–" + nums[nums.length - 1] : nums.length + " вопр.";
         return '<a href="#' + s.id + '">' + s.title + ' <span class="n">' + label + "</span></a>";
       }).join("");
+      var qText = {};
+      V.forEach(function (s) { s.items.forEach(function (it) { qText[it.n] = it.q; }); });
+      // s.bilety — билеты: каждый — список номеров вопросов по порядку, ответы на них разобраны выше или ниже
+      var bilety = function (list) {
+        return '<div class="bilety">' + list.map(function (nums, i) {
+          return '<details class="bilet"><summary>Билет ' + (i + 1) + "</summary><ol>" + nums.map(function (n) {
+            return '<li><a href="#q-' + n + '">' + qText[n] + "</a></li>";
+          }).join("") + "</ol></details>";
+        }).join("") + "</div>";
+      };
       listEl.innerHTML = V.map(function (s) {
         return '<section data-group id="' + s.id + '"><h2 class="group-title">' + s.title + ' <span class="count">' + s.items.length + "</span></h2>" +
+          (s.bilety ? bilety(s.bilety) : "") +
           s.items.map(function (it) {
             total++;
             var chips = (it.preps || []).filter(function (id) { return byId[id]; }).map(function (id) {
