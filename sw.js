@@ -13,9 +13,9 @@
 var OFF = false;
 
 /* build:begin — пишет tools/build.js, руками не править */
-var VERSION = "0a583cb317";
+var VERSION = "a30383ef7f";
 var FILES = {
-  "assets/app.js": "6f2efdabd1",
+  "assets/app.js": "67dc7fa7dc",
   "assets/fonts/sans-cyrillic.woff2": "3c4951c73a",
   "assets/fonts/sans-greek.woff2": "bba3b55c4a",
   "assets/fonts/sans-latin.woff2": "c9c377bf13",
@@ -24,7 +24,7 @@ var FILES = {
   "assets/fonts/serif-latin.woff2": "75688286c5",
   "assets/gate.js": "4f5b54f6a3",
   "assets/start.js": "588da798b2",
-  "assets/style.css": "061beb3022",
+  "assets/style.css": "f9b5f8cbfd",
   "data/preparaty.js": "6b8fc8fea9",
   "data/voprosy.js": "46f3425846",
   "k2/data/preparaty.js": "e38412ee29",

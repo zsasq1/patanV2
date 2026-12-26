@@ -96,18 +96,27 @@
   }
   // текст карточки для поиска собираем при первом обращении, а не при открытии страницы
   function cardText(el) { return el.searchText || (el.searchText = norm(el.textContent)); }
+  var later = [], laterTimer = 0;
+  function showLater() {
+    later.splice(0, 5).forEach(function (el) { el.hidden = false; });
+    if (later.length) laterTimer = setTimeout(showLater, 30);
+  }
   function applySearch() {
     clearTimeout(searchTimer);
+    clearTimeout(laterTimer);
+    later = [];
     var q = norm(searchInput ? searchInput.value.trim() : "").replace(/^№\s*/, "");
-    var shown = 0;
+    var hits = [];
     // трогаем только то, что поменялось, — иначе браузер заново раскладывает всю страницу
     function setHidden(el, hide) { if (el.hidden !== hide) el.hidden = hide; }
     $all("[data-group]").forEach(function (g) {
       var any = false;
       $all("[data-text]", g).forEach(function (el) {
         var ok = !q || matches(cardText(el), el.dataset.n, q);
-        setHidden(el, !ok);
-        if (ok) { any = true; shown++; }
+        if (ok) { any = true; hits.push(el); }
+        // старый браузер раскладывает все карточки сразу и подвисает — возвращаем их понемногу
+        if (ok && el.hidden && !canSkip && hits.length > 5) later.push(el);
+        else setHidden(el, !ok);
       });
       setHidden(g, !any);
       var link = g.id && $('#toc a[href="#' + g.id + '"]');
@@ -115,6 +124,9 @@
     });
     // список билетов — не ответ: во время поиска он только мешает
     $all(".bilety").forEach(function (el) { setHidden(el, !!q); });
+    document.body.classList.toggle("searching", !!q);
+    showFound(hits, q);
+    if (later.length) laterTimer = setTimeout(showLater, 30);
     var other = $("#other");
     if (other && page === "preps") {
       var ot = tab === "micro" ? "macro" : "micro";
@@ -127,19 +139,95 @@
     }
     var empty = $("#empty");
     if (empty) {
-      empty.hidden = shown > 0;
+      empty.hidden = hits.length > 0;
       empty.textContent = "Ничего не найдено по запросу «" + (searchInput ? searchInput.value.trim() : "") + "». Попробуйте номер препарата или одно слово.";
     }
     sizeCards();
   }
-  // пока человек печатает, список не дёргаем — ищем после короткой паузы
+
+  // Лучшие совпадения — ссылками над ответами: сначала те, где слово в самом вопросе (названии), потом где оно чаще
+  var foundBox = null;
+  function showFound(hits, q) {
+    if (!listBox) return;
+    var good = q.length > 2 && !/^\d+$/.test(q);
+    var best = !good || hits.length < 2 ? [] : hits.map(function (el, i) {
+      var t = $(".name, .qa-q > span:last-child", el).textContent;
+      return { el: el, i: i, title: t, inTitle: norm(t).indexOf(q) !== -1 ? 1 : 0, times: cardText(el).split(q).length };
+    }).sort(function (a, b) { return b.inTitle - a.inTitle || b.times - a.times || a.i - b.i; }).slice(0, 7);
+    if (!foundBox) {
+      foundBox = document.createElement("nav");
+      foundBox.className = "found";
+      foundBox.setAttribute("aria-label", "Лучшие совпадения");
+      listBox.parentNode.insertBefore(foundBox, listBox);
+    }
+    foundBox.hidden = !best.length;
+    foundBox.textContent = "";
+    best.forEach(function (b) {
+      var a = document.createElement("a"), n = document.createElement("span"), t = document.createElement("span");
+      a.href = "#" + b.el.id;
+      n.className = "n";
+      n.textContent = b.el.dataset.n;
+      t.textContent = b.title;
+      a.appendChild(n);
+      a.appendChild(t);
+      foundBox.appendChild(a);
+    });
+    markWord(good ? [foundBox].concat(hits) : [], q);
+  }
+
+  // найденное слово подсвечиваем, не меняя текст страницы (CSS Highlight API; старые браузеры просто не подсветят)
+  var marks = window.Highlight && window.StaticRange && window.CSS && CSS.highlights ? new Highlight() : null;
+  if (marks) CSS.highlights.set("found", marks);
+  var markRun = 0;
+  function markWord(els, q) {
+    if (!marks) return;
+    var run = ++markRun, i = 0;
+    marks.clear();
+    (function step() {
+      if (run !== markRun) return;
+      for (var t0 = Date.now(); i < els.length && Date.now() - t0 < 8; i++) {
+        var walk = document.createTreeWalker(els[i], NodeFilter.SHOW_TEXT), node;
+        while ((node = walk.nextNode())) {
+          var s = node.data.toLowerCase().replace(/ё/g, "е");
+          for (var at = s.indexOf(q); at !== -1; at = s.indexOf(q, at + q.length)) {
+            marks.add(new StaticRange({ startContainer: node, startOffset: at, endContainer: node, endOffset: at + q.length }));
+          }
+        }
+      }
+      if (i < els.length) idle(step);
+    })();
+  }
+
   var searchTimer = 0;
   if (searchInput) {
     searchInput.addEventListener("input", function () {
       pin = null;
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(applySearch, 80);
+      searchTimer = setTimeout(applySearch, 0);
     });
+    // «Найти» на клавиатуре телефона убирает её с экрана
+    searchInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") searchInput.blur();
+    });
+    // лупа внизу экрана: поиск под рукой из любого места страницы
+    var find = document.createElement("button");
+    find.type = "button";
+    find.className = "fab find";
+    find.setAttribute("aria-label", "Поиск");
+    find.setAttribute("title", "Поиск");
+    find.innerHTML = $(".search-wrap svg").outerHTML;
+    document.body.appendChild(find);
+    find.addEventListener("click", function () {
+      pin = null;
+      window.scrollTo(0, 0);
+      searchInput.focus({ preventScroll: true });
+      searchInput.select();
+    });
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(function (entries) {
+        find.classList.toggle("show", !entries[0].isIntersecting);
+      }).observe(searchInput);
+    }
   }
 
   /* ---------- высоты карточек и место на странице ---------- */

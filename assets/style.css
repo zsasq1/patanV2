@@ -95,6 +95,7 @@
   --danger-soft: #fef2f2;
   --danger-border: #fecaca;
   --ring: #1e3a5f;
+  --hit: #fde68a;          /* найденное слово */
   --radius: 8px;
   --radius-lg: 12px;
   --serif: "Source Serif 4", "Serif Georgia", "Serif Noto", "PT Serif", Georgia, serif;
@@ -122,6 +123,7 @@
     --danger-soft: #2b1518;
     --danger-border: #5b2428;
     --ring: #93c5fd;
+    --hit: #6b4e0a;
     color-scheme: dark;
   }
 }
@@ -144,6 +146,7 @@
   --danger-soft: #2b1518;
   --danger-border: #5b2428;
   --ring: #93c5fd;
+  --hit: #6b4e0a;
   color-scheme: dark;
 }
 
@@ -222,6 +225,8 @@ div.star p:last-child { margin-bottom: 0; }
 .fab.show { visibility: visible; opacity: 1; transform: none; }
 .fab:hover { border-color: var(--primary); }
 .fab[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.fab.find { top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); }
+@media print { .fab { display: none; } }
 /* только боковые отступы — вертикальные у main и .top-inner свои */
 .top-inner, .wrap { max-width: 1120px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
 .top-inner { display: flex; flex-direction: column; gap: 12px; padding-top: 14px; padding-bottom: 14px; }
@@ -277,6 +282,18 @@ div.star p:last-child { margin-bottom: 0; }
 }
 .search:hover { border-color: var(--muted-fg); }
 .search::placeholder { color: var(--muted-fg); }
+/* лучшие совпадения поиска — ссылками над ответами */
+.found { display: grid; margin: 4px 0 20px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.found a { display: flex; gap: 12px; align-items: baseline; min-height: 44px; padding: 10px 16px; color: var(--fg); text-decoration: none; line-height: 1.4; }
+.found a + a { border-top: 1px solid var(--border); }
+.found a:hover { background: var(--muted); }
+.found .n { flex: none; min-width: 28px; font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums; }
+.other:not([hidden]) + .found { margin-top: 12px; }
+/* названия препаратов в самопроверке — подсказка */
+.quiz[data-page="preps"] .found { display: none; }
+/* на телефоне половину экрана занимает клавиатура — результаты поднимаем к строке поиска */
+@media (max-width: 860px) { .searching .legend, .searching .toc { display: none; } .searching main { padding-top: 12px; } }
+::highlight(found) { background-color: var(--hit); color: var(--fg); }
 .btn {
   min-height: 44px; border: 1px solid var(--border); background: var(--card); color: var(--fg);
   border-radius: var(--radius); padding: 10px 14px; white-space: nowrap; text-decoration: none;
