@@ -13,7 +13,7 @@
 var OFF = false;
 
 /* build:begin — пишет tools/build.js, руками не править */
-var VERSION = "51376bdfbb";
+var VERSION = "a7c793f2d1";
 var FILES = {
   "assets/app.js": "c2a12ff495",
   "assets/fonts/sans-cyrillic.woff2": "3c4951c73a",
@@ -28,7 +28,7 @@ var FILES = {
   "data/preparaty.js": "1166ca79c9",
   "data/voprosy.js": "14c334b354",
   "k2/data/preparaty.js": "e38412ee29",
-  "k2/data/voprosy.js": "d00fe8ed2b"
+  "k2/data/voprosy.js": "6973ea1982"
 };
 var PHOTOS = {
   "img/macro/": {"ma-1.jpg":"8f99ad","ma-12.jpg":"fefd23","ma-138.jpg":"03e154","ma-15.jpg":"16b2dd","ma-16.jpg":"18bfa6","ma-17.jpg":"a8ca5e","ma-18.jpg":"d496d1","ma-19.jpg":"6c7bf9","ma-2.jpg":"ad88c9","ma-20.jpg":"45fd0e","ma-22.jpg":"56711f","ma-24.jpg":"b2be23","ma-26.jpg":"86f1e2","ma-27.jpg":"df6369","ma-29.jpg":"284757","ma-30.jpg":"36983d","ma-4.jpg":"f07213","ma-6.jpg":"1d8321","ma-7.jpg":"1089a0","ma-82.jpg":"5d72cd"},
