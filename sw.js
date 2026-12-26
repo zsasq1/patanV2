@@ -13,9 +13,9 @@
 var OFF = false;
 
 /* build:begin — пишет tools/build.js, руками не править */
-var VERSION = "a30383ef7f";
+var VERSION = "2638ef69c8";
 var FILES = {
-  "assets/app.js": "67dc7fa7dc",
+  "assets/app.js": "34c61f4f9e",
   "assets/fonts/sans-cyrillic.woff2": "3c4951c73a",
   "assets/fonts/sans-greek.woff2": "bba3b55c4a",
   "assets/fonts/sans-latin.woff2": "c9c377bf13",

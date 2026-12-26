@@ -87,15 +87,46 @@
 
   /* ---------- поиск ---------- */
   var searchInput = $("#search");
-  // запрос из одних цифр — это номер препарата или вопроса, ищем его точно, а не «5» внутри «57»;
-  // «120» находит и «120г», «42» — и «42а»
-  function matches(text, n, q) {
-    if (!q) return true;
-    if (/^\d+$/.test(q)) return String(n) === q || norm(String(n)).replace(/[^\d]+$/, "") === q;
-    return text.indexOf(q) !== -1;
+  // Запрос из одних цифр — это номер препарата или вопроса, ищем его точно, а не «5» внутри «57»;
+  // «120» находит и «120г», «42» — и «42а». Остальное — слова: в карточке должны быть все, в любом порядке.
+  // Несколько слов ищем без окончаний («виды некроза» = «некроз, вид»); одно — как набрано.
+  // Короткие слова — только с начала слова, иначе «рак» найдётся в «характеристике».
+  // loose — второй заход, если ничего не нашлось: и одно слово без окончания, и короткие где угодно.
+  var SMALL = " а без в во для до за и из или к как ко на над не о об от по под при с со у что ";
+  var ENDING = /(?:иями|ями|ами|ией|иям|ием|иях|ого|его|ому|ему|ыми|ими|ая|яя|ое|ее|ые|ие|ый|ий|ой|ей|ом|ем|ах|ях|ам|ям|ов|ев|ую|юю|ых|их|ым|им|ия|ию|ии|ы|и|а|я|о|е|у|ю|ь|й)$/;
+  function parseQuery(q, loose) {
+    if (/^\d+$/.test(q)) return { num: q, words: [], text: q };
+    var all = q.split(/[^а-яa-z0-9]+/).filter(Boolean);
+    var words = all.filter(function (w) { return SMALL.indexOf(" " + w + " ") === -1; });
+    if (!words.length) words = all;
+    var many = words.length > 1;
+    words = words.map(function (w) {
+      var root = "";
+      if (/^\d+$/.test(w)) return new RegExp("(^|\\D)(" + w + ")(?!\\d)", "g");
+      if ((many || loose) && w.length > 3) {
+        var s = w.replace(ENDING, "");
+        w = s.length > 2 ? s : w.slice(0, 3);
+        // беглая гласная: «почек» — «почки», «белок» — «белка», «пятен» — «пятна»
+        if (w.length > 3) root = w.replace(w.length > 4 ? /([^аеиоуыэюяь])[ео]?([кн])$/ : /([^аеиоуыэюяь])([кн])$/, "$1[ео]?$2");
+      }
+      return new RegExp((w.length < 5 && !loose ? "(^|[^а-яa-z0-9])" : "()") + "(" + (root || w) + "[а-яa-z]*)", "g");
+    });
+    // одни знаки, например «★», — ищем как есть
+    if (!words.length && q) words = [new RegExp("()(" + q.replace(/[^\s]/g, "\\$&") + ")", "g")];
+    return { num: "", words: words, text: q };
   }
-  // текст карточки для поиска собираем при первом обращении, а не при открытии страницы
-  function cardText(el) { return el.searchText || (el.searchText = norm(el.textContent)); }
+  function count(re, text) { return (text.match(re) || []).length; }
+  function matches(text, n, query) {
+    if (query.num) return norm(String(n)).replace(/[^\d]+$/, "") === query.num;
+    return query.words.every(function (re) { return text.search(re) !== -1; });
+  }
+  // текст для поиска: между ячейками, пунктами и абзацами — пробел, внутри слова («<b>Т</b>ромб») — нет
+  function plain(el) {
+    return norm(el.innerHTML.replace(/<\/?(?:b|u|i|a|dfn|sup|sub)\b[^>]*>/g, "").replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));
+  }
+  // текст карточки собираем при первом обращении, а не при открытии страницы
+  function cardText(el) { return el.searchText || (el.searchText = plain(el)); }
   var later = [], laterTimer = 0;
   function showLater() {
     later.splice(0, 5).forEach(function (el) { el.hidden = false; });
@@ -106,13 +137,16 @@
     clearTimeout(laterTimer);
     later = [];
     var q = norm(searchInput ? searchInput.value.trim() : "").replace(/^№\s*/, "");
+    var list = $all("[data-text]"), query = parseQuery(q);
+    var fits = function (el) { return matches(cardText(el), el.dataset.n, query); };
+    if (q && !query.num && !list.some(fits)) query = parseQuery(q, true);
     var hits = [];
     // трогаем только то, что поменялось, — иначе браузер заново раскладывает всю страницу
     function setHidden(el, hide) { if (el.hidden !== hide) el.hidden = hide; }
     $all("[data-group]").forEach(function (g) {
       var any = false;
       $all("[data-text]", g).forEach(function (el) {
-        var ok = !q || matches(cardText(el), el.dataset.n, q);
+        var ok = !q || fits(el);
         if (ok) { any = true; hits.push(el); }
         // старый браузер раскладывает все карточки сразу и подвисает — возвращаем их понемногу
         if (ok && el.hidden && !canSkip && hits.length > 5) later.push(el);
@@ -125,13 +159,13 @@
     // список билетов — не ответ: во время поиска он только мешает
     $all(".bilety").forEach(function (el) { setHidden(el, !!q); });
     document.body.classList.toggle("searching", !!q);
-    showFound(hits, q);
+    showFound(hits, query);
     if (later.length) laterTimer = setTimeout(showLater, 30);
     var other = $("#other");
     if (other && page === "preps") {
       var ot = tab === "micro" ? "macro" : "micro";
       var n = q ? (DATA[ot] || []).reduce(function (acc, g) {
-        return acc + g.items.filter(function (it) { return matches(itemText(it), it.n, q); }).length;
+        return acc + g.items.filter(function (it) { return matches(itemText(it), it.n, query); }).length;
       }, 0) : 0;
       other.hidden = !n;
       other.textContent = "Ещё " + n + " в разделе «" + (ot === "micro" ? "Микро" : "Макро") + "» — показать";
@@ -145,15 +179,32 @@
     sizeCards();
   }
 
-  // Лучшие совпадения — ссылками над ответами: сначала те, где слово в самом вопросе (названии), потом где оно чаще
+  // Лучшие совпадения — ссылками над ответами: сначала те, где слова в самом вопросе (названии),
+  // потом где они стоят рядом, как в запросе, потом где встречаются чаще
   var foundBox = null;
-  function showFound(hits, q) {
+  function rankHits(hits, query) {
+    var many = query.words.length > 1;
+    var all = hits.map(function (el, i) {
+      var title = $(".name, .qa-q > span:last-child", el).textContent, t = norm(title), text = cardText(el);
+      return {
+        el: el, i: i, title: title,
+        has: query.words.map(function (re) { return t.search(re) !== -1; }),
+        inTitle: many && t.indexOf(query.text) !== -1 ? 1 : 0,
+        near: many ? text.split(query.text).length : 0,
+        times: Math.min.apply(null, query.words.map(function (re) { return count(re, text); }))
+      };
+    });
+    // чем реже слово на странице, тем оно важнее: «некроз» весомее, чем «виды»
+    query.words.forEach(function (re, k) {
+      var used = Array.prototype.filter.call(cards, function (el) { return cardText(el).search(re) !== -1; }).length;
+      all.forEach(function (x) { if (x.has[k]) x.inTitle += Math.log((cards.length + 1) / used); });
+    });
+    return all.sort(function (a, b) { return b.inTitle - a.inTitle || b.near - a.near || b.times - a.times || a.i - b.i; });
+  }
+  function showFound(hits, query) {
     if (!listBox) return;
-    var good = q.length > 2 && !/^\d+$/.test(q);
-    var best = !good || hits.length < 2 ? [] : hits.map(function (el, i) {
-      var t = $(".name, .qa-q > span:last-child", el).textContent;
-      return { el: el, i: i, title: t, inTitle: norm(t).indexOf(q) !== -1 ? 1 : 0, times: cardText(el).split(q).length };
-    }).sort(function (a, b) { return b.inTitle - a.inTitle || b.times - a.times || a.i - b.i; }).slice(0, 7);
+    var good = query.text.length > 2 && !query.num;
+    var best = !good || hits.length < 2 ? [] : rankHits(hits, query).slice(0, 7);
     if (!foundBox) {
       foundBox = document.createElement("nav");
       foundBox.className = "found";
@@ -172,14 +223,14 @@
       a.appendChild(t);
       foundBox.appendChild(a);
     });
-    markWord(good ? [foundBox].concat(hits) : [], q);
+    markWords(good ? [foundBox].concat(hits) : [], query.words);
   }
 
-  // найденное слово подсвечиваем, не меняя текст страницы (CSS Highlight API; старые браузеры просто не подсветят)
+  // найденные слова подсвечиваем, не меняя текст страницы (CSS Highlight API; старые браузеры просто не подсветят)
   var marks = window.Highlight && window.StaticRange && window.CSS && CSS.highlights ? new Highlight() : null;
   if (marks) CSS.highlights.set("found", marks);
   var markRun = 0;
-  function markWord(els, q) {
+  function markWords(els, words) {
     if (!marks) return;
     var run = ++markRun, i = 0;
     marks.clear();
@@ -189,9 +240,14 @@
         var walk = document.createTreeWalker(els[i], NodeFilter.SHOW_TEXT), node;
         while ((node = walk.nextNode())) {
           var s = node.data.toLowerCase().replace(/ё/g, "е");
-          for (var at = s.indexOf(q); at !== -1; at = s.indexOf(q, at + q.length)) {
-            marks.add(new StaticRange({ startContainer: node, startOffset: at, endContainer: node, endOffset: at + q.length }));
-          }
+          words.forEach(function (re) {
+            var m, end;
+            re.lastIndex = 0;
+            while ((m = re.exec(s))) {
+              end = m.index + m[0].length;
+              marks.add(new StaticRange({ startContainer: node, startOffset: end - m[2].length, endContainer: node, endOffset: end }));
+            }
+          });
         }
       }
       if (i < els.length) idle(step);
@@ -204,6 +260,14 @@
       pin = null;
       clearTimeout(searchTimer);
       searchTimer = setTimeout(applySearch, 0);
+    });
+    // человек собрался искать — готовим тексты карточек, пока он печатает первые буквы
+    searchInput.addEventListener("focus", function () {
+      var i = 0;
+      idle(function step() {
+        for (var t0 = Date.now(); i < cards.length && Date.now() - t0 < 8; i++) cardText(cards[i]);
+        if (i < cards.length) idle(step);
+      });
     });
     // «Найти» на клавиатуре телефона убирает её с экрана
     searchInput.addEventListener("keydown", function (e) {
@@ -545,7 +609,7 @@
     if (!textCache[it.id]) {
       var d = document.createElement("div");
       d.innerHTML = [it.n, it.name, it.stain, it.opis, (it.marks || []).join(" "), (it.zapomni || []).join(" "), it.mnemo, it.star].join(" ");
-      textCache[it.id] = norm(d.textContent);
+      textCache[it.id] = plain(d);
     }
     return textCache[it.id];
   }
